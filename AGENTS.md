@@ -1,0 +1,15 @@
+# ROBOT TEO
+- Ưu tiên tiết kiệm token; chỉ đọc mã liên quan, không rà soát toàn bộ nhiều lần.
+- Sửa từng phần, không viết lại file nếu không cần. Gộp thay đổi trước build.
+- Dùng thư viện hiện có. Giữ upstream MIT và commit đã ghim. Không tự chạy workflow upstream.
+- Chỉ ESP32-S3 N16R8; không tùy tiện gán GPIO, đặc biệt chân Flash/PSRAM/USB/boot.
+- v0.1.0 headless: không khởi tạo motor/mic/loa/LCD/LiDAR/IMU khi chưa có sơ đồ và driver.
+- Motor chỉ mô phỏng; lệnh dừng ưu tiên. Mất lệnh phải tự dừng. Phần cứng an toàn chưa xác minh thì không chạy thật.
+- Ưu tiên robot độc lập; Internet chỉ dành AI hội thoại và đồng bộ thời gian.
+- Giữ tương thích schema NVS, bản đồ và OTA; không xóa NVS tự động.
+- Giữ khóa công khai OTA. Khóa riêng chỉ Actions Secrets, không commit/in log/firmware.
+- Chỉ workflow_dispatch Ubuntu, một board, timeout 20 phút, không tự build mỗi commit.
+- Không Artifacts. Không cache Actions khi storage gần đầy; ưu tiên image ESP-IDF cố định, không tải lại toolchain từ đầu.
+- Không tự nâng gói/phát sinh phí. Kiểm tra ngân sách; tối đa hai lần build trong nhiệm vụ, sau đó báo lỗi.
+- Không chạm EMR/Voice Trigger/ASUS-EMR. ASUS chỉ tài liệu ở giai đoạn này.
+- Phân biệt kiểm thử host, build firmware và kiểm thử phần cứng. Không tuyên bố ổn định phần cứng khi chưa thử.

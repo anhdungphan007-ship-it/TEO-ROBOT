@@ -1,0 +1,3 @@
+idf_component_register(SRCS "main.cpp" "network.cpp" "web.cpp" "ota.cpp" "settings.cc"
+ INCLUDE_DIRS "." REQUIRES robot nvs_flash esp_wifi esp_netif esp_event esp_http_server app_update esp_timer esp_psram esp_driver_gpio esp_system json mbedtls esp_partition spi_flash
+ EMBED_TXTFILES "dashboard.html" "ota_public.pem")

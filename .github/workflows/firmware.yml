@@ -1,0 +1,51 @@
+name: TEO N16R8 firmware
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish v0.1.0 prerelease after successful build
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency:
+  group: teo-n16r8
+  cancel-in-progress: false
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: espressif/idf:v5.4.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require signing key before build
+        env:
+          KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
+        run: test -n "$KEY" && test -s main/ota_public.pem
+      - name: Software checks
+        shell: bash
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I components/robot/include components/robot/robot.cpp tests/robot_test.cpp -o /tmp/robot_test
+          /tmp/robot_test
+          python scripts/check.py
+      - name: Build only ESP32-S3 N16R8
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32s3
+          idf.py build
+          idf.py size | tee firmware-size.txt
+      - name: Package and authenticate OTA
+        shell: bash
+        env:
+          TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
+        run: |
+          . "$IDF_PATH/export.sh"
+          python scripts/package.py
+          cp firmware-size.txt dist/
+      - name: Publish firmware to Releases without Actions artifacts
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: python scripts/release.py

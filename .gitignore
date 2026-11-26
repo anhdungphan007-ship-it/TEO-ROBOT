@@ -1,0 +1,8 @@
+build/
+dist/
+sdkconfig
+sdkconfig.old
+managed_components/
+__pycache__/
+*.key
+*private*.pem

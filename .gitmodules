@@ -1,0 +1,3 @@
+[submodule "upstream/xiaozhi-vietnam"]
+ path = upstream/xiaozhi-vietnam
+ url = https://github.com/Xiaozhi-AI-IoT-Vietnam/xiaozhi-esp32_vietnam.git
