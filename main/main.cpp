@@ -1,5 +1,6 @@
 #include "cJSON.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_ota_ops.h"
 #include "esp_psram.h"
 #include "esp_random.h"
@@ -9,6 +10,7 @@
 #include "settings.h"
 #include "teo.hpp"
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <deque>
 teo::Robot robot;
@@ -25,12 +27,13 @@ std::string load_data(const char *key, const std::string &fallback) {
     return fallback;
   size_t n = 0;
   std::string s = fallback;
-  if (nvs_get_str(h, key, nullptr, &n) == ESP_OK && n <= 200000) {
+  bool blob = strcmp(key, "map") == 0;
+  esp_err_t read = blob ? nvs_get_blob(h,key,nullptr,&n) : nvs_get_str(h,key,nullptr,&n);
+  if (read == ESP_OK && n <= 200000) {
     s.resize(n);
-    if (nvs_get_str(h, key, s.data(), &n) != ESP_OK)
-      s = fallback;
-    else if (!s.empty())
-      s.pop_back();
+    read = blob ? nvs_get_blob(h,key,s.data(),&n) : nvs_get_str(h,key,s.data(),&n);
+    if(read != ESP_OK) s=fallback;
+    else if(!blob && !s.empty()) s.pop_back();
   }
   nvs_close(h);
   return s;
@@ -41,7 +44,7 @@ bool save_data(const char *key, const std::string &value) {
   nvs_handle_t h;
   if (nvs_open_from_partition("robot_data", "teo", NVS_READWRITE, &h) != ESP_OK)
     return false;
-  esp_err_t e = nvs_set_str(h, key, value.c_str());
+  esp_err_t e = strcmp(key,"map")==0 ? nvs_set_blob(h,key,value.data(),value.size()) : nvs_set_str(h, key, value.c_str());
   if (e == ESP_OK)
     e = nvs_commit(h);
   nvs_close(h);
@@ -79,7 +82,13 @@ static std::string random_hex(int bytes) {
   }
   return s;
 }
+static void* json_alloc(size_t n) {
+  void* p = heap_caps_malloc(n,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return p ? p : heap_caps_malloc(n,MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
 extern "C" void app_main() {
+  cJSON_Hooks hooks{json_alloc,heap_caps_free};
+  cJSON_InitHooks(&hooks);
   state_mutex = xSemaphoreCreateMutex();
   log_mutex = xSemaphoreCreateMutex();
   // Never erase user settings automatically on NVS errors.
