@@ -4,12 +4,12 @@ import hashlib,json,pathlib,shutil,subprocess,os,tempfile
 root=pathlib.Path(__file__).resolve().parents[1]; out=root/'dist';out.mkdir(exist_ok=True)
 build=root/'build'; app=build/'teo-robot-n16r8.bin'; size=app.stat().st_size
 assert size<=0x600000, 'Application exceeds OTA slot'
-for src,dst in [(app,'teo-robot-v0.1.0-ota.bin'),(build/'bootloader/bootloader.bin','bootloader.bin'),(build/'partition_table/partition-table.bin','partition-table.bin'),(build/'ota_data_initial.bin','ota_data_initial.bin')]:shutil.copy(src,out/dst)
+for src,dst in [(app,'teo-robot-v0.2.0-ota.bin'),(build/'bootloader/bootloader.bin','bootloader.bin'),(build/'partition_table/partition-table.bin','partition-table.bin'),(build/'ota_data_initial.bin','ota_data_initial.bin')]:shutil.copy(src,out/dst)
 args=json.loads((build/'flasher_args.json').read_text());parts=[]
 for offset,file in args['flash_files'].items():parts.extend([offset,str(build/file)])
-subprocess.run(['python',os.environ['IDF_PATH']+'/components/esptool_py/esptool/esptool.py','--chip','esp32s3','merge_bin','-o',str(out/'teo-robot-v0.1.0-merged.bin'),'--flash_mode','qio','--flash_size','16MB',*parts],check=True)
+subprocess.run(['python',os.environ['IDF_PATH']+'/components/esptool_py/esptool/esptool.py','--chip','esp32s3','merge_bin','-o',str(out/'teo-robot-v0.2.0-merged.bin'),'--flash_mode','qio','--flash_size','16MB',*parts],check=True)
 sha=hashlib.sha256(app.read_bytes()).hexdigest()
-manifest=dict(board='esp32s3-n16r8',version='0.1.0',size=size,sha256=sha,changes='Firmware nền headless: Wi-Fi, Dashboard, NTP, lịch nhắc, OTA có chữ ký; di chuyển chỉ mô phỏng. Chưa kiểm thử trên phần cứng.')
+manifest=dict(board='esp32s3-n16r8',version='0.2.0',size=size,sha256=sha,changes='Virtual Hardware Lab preview: 4 motor ảo, sensor scenarios, Simulation/Hybrid/Hardware config, emergency latch; real adapters and Xiaozhi conversation NOT integrated; hardware/Android/Lyli untested.')
 payload=f"{manifest['board']}|{manifest['version']}|{size}|{sha}".encode()
 with tempfile.TemporaryDirectory() as tmp:
  key=pathlib.Path(tmp)/'key.pem';key.write_text(os.environ['TEO_OTA_SIGNING_KEY']);key.chmod(0o600)
@@ -24,8 +24,10 @@ with tempfile.TemporaryDirectory() as tmp:
 (out/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
 shutil.copy(root/'partitions.csv',out/'partitions.csv')
 shutil.copy(root/'README.md',out/'README.md')
+shutil.copy(root/'docs/VIRTUAL-LAB.md',out/'VIRTUAL-LAB.md')
 info=json.loads((build/'project_description.json').read_text())
-report=f"Firmware v0.1.0\nESP-IDF: {info.get('idf_ver','v5.4.2')}\nBoard: esp32s3-n16r8\nApplication: {size} / {0x600000} bytes ({100*size/0x600000:.2f}%)\nFlash: 16 MB configured; actual capacity reported at runtime\nPSRAM: 8 MB expected, Octal 80 MHz; actual capacity reported at runtime\nHardware testing: NOT PERFORMED\nSource: {os.environ.get('GITHUB_SHA','unknown')}\n"
+report=f"Firmware v0.2.0\nESP-IDF: {info.get('idf_ver','v5.4.2')}\nBoard: esp32s3-n16r8\nApplication: {size} / {0x600000} bytes ({100*size/0x600000:.2f}%)\nFlash: 16 MB configured; actual capacity reported at runtime\nPSRAM: 8 MB expected, Octal 80 MHz; actual capacity reported at runtime\nLab host tests: PASS in Actions software-check step\nReal adapters: UNAVAILABLE; all motor GPIO locked\nXiaozhi conversation: NOT INTEGRATED\nAndroid audio / Lyli OTG testing: NOT PERFORMED\nHardware testing: NOT PERFORMED\nSource: {os.environ.get('GITHUB_SHA','unknown')}\n"
 (out/'BUILD-REPORT.txt').write_text(report)
 (out/'SHA256SUMS.txt').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n'for p in sorted(out.iterdir())if p.is_file() and p.name!='SHA256SUMS.txt'))
 print(report)
+

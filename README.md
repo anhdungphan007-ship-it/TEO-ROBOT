@@ -1,3 +1,11 @@
+# TÈO Virtual Hardware Lab — v0.2.0 preview
+
+Hướng dẫn mới và giới hạn chính xác: [docs/VIRTUAL-LAB.md](docs/VIRTUAL-LAB.md).
+
+Bản này bổ sung Lab mô phỏng, cấu hình ba chế độ và chốt dừng khẩn cấp. **Chưa có adapter ngoại vi thật, chưa có hội thoại Tiểu Trí trong binary, chưa truyền âm thanh hai chiều; chưa kiểm thử Android/Lyli/board thật.** Giữ nền Wi-Fi, NVS, lịch, bản đồ và OTA của v0.1.0 bên dưới. Tệp/phần mô tả v0.1.0 bên dưới là tài liệu nền lịch sử; tải tệp v0.2.0 từ Release mới cho Lab.
+
+---
+
 # TÈO AI ROBOT — v0.1.0
 
 Firmware nền **ESP32-S3 N16R8 (Flash 16 MB, PSRAM Octal 8 MB)**, board 44 chân hai cổng USB-C. Chỉ một cấu hình headless; không gán GPIO ngoại vi. **Chưa kiểm thử trên phần cứng.** Bản phát hành đầu tiên là prerelease dù biên dịch thành công.
@@ -87,3 +95,4 @@ Nhập mảng JSON trong Dashboard, ví dụ:
 - `python scripts/check.py`: sơ đồ Flash, slot OTA, không GPIO motor và cú pháp JS Dashboard.
 - Build chính thức chỉ `workflow_dispatch`, Ubuntu 24.04, IDF 5.4.2; không matrix, không Artifacts, không cache Actions do hạn mức storage gần đầy. Tận dụng image IDF có toolchain sẵn. Timeout 20 phút; không tự retry vô hạn.
 - Build thành công không thay cho kiểm thử Wi-Fi/NVS/OTA/rollback/phần cứng. Cần thực hiện checklist trong `docs/HARDWARE-TEST.md`.
+

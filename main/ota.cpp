@@ -42,6 +42,8 @@ esp_err_t ota_upload(httpd_req_t *r) {
     return ESP_OK;
   xSemaphoreTake(state_mutex, portMAX_DELAY);
   bool moving = robot.motor.left || robot.motor.right;
+  for (const auto& w:lab.wheels) moving = moving || w.pwm;
+  lab.stop("ota_stopped");
   robot.stop();
   xSemaphoreGive(state_mutex);
   if (moving)
@@ -157,3 +159,4 @@ esp_err_t ota_upload(httpd_req_t *r) {
     esp_timer_start_once(timer, 2000000);
   return ESP_OK;
 }
+

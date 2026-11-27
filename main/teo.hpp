@@ -21,3 +21,11 @@ std::string network_json();
 void web_start();
 esp_err_t ota_upload(httpd_req_t *req);
 bool authorize(httpd_req_t *req);
+
+
+#include "lab.hpp"
+#include "cJSON.h"
+extern teo::Lab lab;
+void lab_load();
+cJSON* lab_state();
+bool lab_request(cJSON*,std::string&);

@@ -90,6 +90,7 @@ static esp_err_t route(httpd_req_t *r) {
     cJSON_AddNumberToObject(o, "epoch", time(nullptr));
     cJSON_AddItemToObject(o, "wifi", cJSON_Parse(network_json().c_str()));
     xSemaphoreTake(state_mutex, portMAX_DELAY);
+    cJSON_AddItemToObject(o, "lab", lab_state());
     cJSON_AddNumberToObject(o, "sim_left", robot.motor.left);
     cJSON_AddNumberToObject(o, "sim_right", robot.motor.right);
     xSemaphoreGive(state_mutex);
@@ -117,10 +118,25 @@ static esp_err_t route(httpd_req_t *r) {
                                "JSON không hợp lệ hoặc quá lớn");
   std::string result = "Đã lưu";
   bool ok = true;
-  if (!strcmp(r->uri, "/api/command")) {
+  if (!strcmp(r->uri, "/api/lab")) {
     xSemaphoreTake(state_mutex, portMAX_DELAY);
-    result = robot.command(str(o, "command"));
-    simulation_deadline = esp_timer_get_time() + 2000000;
+    ok = lab_request(o,result);
+    xSemaphoreGive(state_mutex);
+    log_event("Lab: " + result);
+  } else if (!strcmp(r->uri, "/api/command")) {
+    // Legacy endpoint cannot bypass the Lab emergency latch or safety checks.
+    xSemaphoreTake(state_mutex, portMAX_DELAY);
+    std::string cmd = str(o,"command");
+    std::array<int,4> pwm{};
+    bool supported = true;
+    if(cmd=="Đi tới") pwm={30,30,30,30};
+    else if(cmd=="Đi lùi") pwm={-30,-30,-30,-30};
+    else if(cmd=="Quay trái") pwm={-20,20,-20,20};
+    else if(cmd=="Quay phải") pwm={20,-20,20,-20};
+    else if(cmd!="stop" && cmd!="Dừng lại") supported=false;
+    ok = supported && lab.drive(pwm,esp_timer_get_time());
+    robot.stop(); simulation_deadline=0;
+    result=supported?lab.reason:"Navigation unavailable";
     xSemaphoreGive(state_mutex);
     log_event(result);
   } else if (!strcmp(r->uri, "/api/ack")) {
@@ -222,7 +238,7 @@ void web_start() {
     ESP_ERROR_CHECK(httpd_register_uri_handler(server, &u));
   }
   const char *posts[] = {"/api/command", "/api/wifi", "/api/schedules",
-                         "/api/map", "/api/ack"};
+                         "/api/map", "/api/ack", "/api/lab"};
   for (auto path : posts) {
     httpd_uri_t u{};
     u.uri = path;
@@ -237,3 +253,4 @@ void web_start() {
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &u));
   log_event("Web Dashboard sẵn sàng");
 }
+

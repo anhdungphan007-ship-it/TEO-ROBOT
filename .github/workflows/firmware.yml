@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.1.0 prerelease after successful build
+        description: Publish v0.2.0 prerelease after successful build
         type: boolean
         default: true
 permissions:
@@ -30,6 +30,8 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -I components/robot/include components/robot/robot.cpp tests/robot_test.cpp -o /tmp/robot_test
           /tmp/robot_test
+          g++ -std=c++17 -Wall -Wextra -Werror -I components/robot/include components/robot/lab.cpp tests/lab_test.cpp -o /tmp/lab_test
+          /tmp/lab_test
           python scripts/check.py
       - name: Build only ESP32-S3 N16R8
         shell: bash
@@ -52,3 +54,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: python scripts/release.py
+
