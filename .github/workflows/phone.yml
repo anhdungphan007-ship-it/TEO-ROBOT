@@ -1,0 +1,44 @@
+name: TEO Android AI Phone
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: teo-android-phone
+  cancel-in-progress: false
+jobs:
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Android SDK and pinned Opus source
+        shell: bash
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          mkdir -p vendor
+          git clone --no-checkout https://github.com/xiph/opus.git vendor/opus
+          git -C vendor/opus checkout ddbe48383984d56acd9e1ab6a090c54ca6b735a6
+          test "$(git -C vendor/opus rev-parse HEAD)" = ddbe48383984d56acd9e1ab6a090c54ca6b735a6
+      - name: Restore or initialize private signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
+        run: python scripts/phone_signing.py
+      - name: Protocol tests and Android release build
+        working-directory: phone
+        run: gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+      - name: Verify APK signature
+        run: $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs phone/app/build/outputs/apk/release/app-release.apk
+      - name: Publish Android prerelease without Actions artifacts/cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/phone_release.py

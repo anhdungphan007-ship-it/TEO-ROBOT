@@ -1,0 +1,8 @@
+package vn.teorobot.phone;
+import org.junit.Test;import static org.junit.Assert.*;import org.json.*;
+public class ProtocolTest {
+ @Test public void helloIsOpusManualClient()throws Exception{JSONObject j=new JSONObject(Protocol.hello());assertEquals(1,j.getInt("version"));assertEquals("websocket",j.getString("transport"));assertEquals(16000,j.getJSONObject("audio_params").getInt("sample_rate"));assertFalse(j.getJSONObject("features").getBoolean("mcp"));}
+ @Test public void textEscapesCorrectly()throws Exception{String value="Tèo ơi \"chào\"\nDona";JSONObject j=new JSONObject(Protocol.listen("session","detect",value));assertEquals(value,j.getString("text"));assertEquals("detect",j.getString("state"));assertEquals("manual",new JSONObject(Protocol.listen("x","start",null)).getString("mode"));}
+ @Test public void validatesTransportAndRates()throws Exception{for(int r:new int[]{8000,12000,16000,24000,48000})assertEquals(r,Protocol.rate(new JSONObject("{\"transport\":\"websocket\",\"audio_params\":{\"sample_rate\":"+r+"}}")));try{Protocol.rate(new JSONObject("{\"transport\":\"udp\"}"));fail();}catch(JSONException expected){}try{Protocol.rate(new JSONObject("{\"transport\":\"websocket\",\"audio_params\":{\"sample_rate\":44100}}"));fail();}catch(JSONException expected){}}
+ @Test public void refusesCleartextCredentialsAndFragments(){assertEquals("wss://example.org/v1/",Protocol.secureUrl("wss://example.org/v1/","wss"));for(String bad:new String[]{"ws://example.org/","https://example.org/","wss://user:password@example.org/","wss://example.org/#token","garbage"})try{Protocol.secureUrl(bad,"wss");fail(bad);}catch(IllegalArgumentException expected){}}
+}
