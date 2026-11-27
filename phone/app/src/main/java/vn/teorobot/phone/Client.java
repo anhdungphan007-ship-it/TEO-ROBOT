@@ -22,8 +22,8 @@ final class Client {
    @Override public void onMessage(WebSocket w,String text){if(g!=generation)return;if(text.length()>32768){fail(g,"Phản hồi máy chủ quá lớn");return;}try{
     JSONObject j=new JSONObject(text);String type=j.optString("type");
     if("hello".equals(type)){
-     if(ready)throw new JSONException("Duplicate hello");int rate=Protocol.rate(j);session=j.optString("session_id");if(session.isEmpty())throw new JSONException("Missing session");
-     AudioEngine a=new AudioEngine(rate,s->fail(g,s));if(g!=generation){a.close();return;}audio=a;ready=true;post(g,()->{events.ready(true);events.status("Đã bắt tay Tiểu Trí. Bấm Nói, nói xong bấm Gửi.");});
+     if(ready)throw new JSONException("Duplicate hello");int rate=Protocol.rate(j);String nextSession=j.optString("session_id");if(nextSession.isEmpty())throw new JSONException("Missing session");
+     AudioEngine a=new AudioEngine(rate,s->fail(g,s));synchronized(Client.this){if(g!=generation){a.close();return;}audio=a;session=nextSession;ready=true;}post(g,()->{events.ready(true);events.status("Đã bắt tay Tiểu Trí. Bấm Nói, nói xong bấm Gửi.");});
     }else if("stt".equals(type)){post(g,()->events.text("Mày",j.optString("text")));}
     else if("tts".equals(type)){
      String state=j.optString("state");if("start".equals(state)){listening=false;AudioEngine a=audio;if(a!=null)a.stopRecording();post(g,()->events.status("Tiểu Trí đang trả lời…"));}
@@ -55,7 +55,7 @@ final class Client {
    JSONObject data=new JSONObject().put("version",2).put("language","vi-VN").put("mac_address",device).put("uuid",client).put("chip_model_name","android-virtual").put("application",new JSONObject().put("name","teo-phone").put("version","0.1.0")).put("board",new JSONObject().put("type","android-virtual").put("name","teo-phone"));
    Request q=new Request.Builder().url(ota).header("Device-Id",device).header("Client-Id",client).header("Activation-Version","1").header("Accept-Language","vi-VN").header("User-Agent","teo-phone/0.1.0").post(RequestBody.create(data.toString(),MediaType.get("application/json"))).build();
    try(Response r=http.newCall(q).execute()){
-    if(!r.isSuccessful()||r.body()==null)throw new Exception();String body=r.body().source().readUtf8(65537);if(body.length()>65536)throw new Exception();JSONObject j=new JSONObject(body);
+    if(!r.isSuccessful()||r.body()==null)throw new Exception();okio.BufferedSource source=r.body().source();source.request(65537);if(source.buffer().size()>65536)throw new Exception();String body=source.buffer().readUtf8();JSONObject j=new JSONObject(body);
     JSONObject activation=j.optJSONObject("activation");if(activation!=null){String msg=activation.optString("message")+"\nMã ghép: "+activation.optString("code","chưa có")+"\nDevice ID ảo: "+device;post(g,()->events.activation(msg));}
     JSONObject ws=j.optJSONObject("websocket");if(ws!=null){String url=Protocol.secureUrl(ws.optString("url"),"wss"),token=ws.optString("token");post(g,()->{result.accept(url,token);events.status("Đã nhận cấu hình WebSocket. Nếu chưa ghép, nhập mã trong tài khoản Tiểu Trí rồi thử lại.");});}
     else if(activation==null)post(g,()->events.status("Máy chủ không cấp WebSocket cho client Android ảo. Cần endpoint/token của máy chủ hỗ trợ."));
