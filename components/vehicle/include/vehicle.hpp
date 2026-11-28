@@ -48,6 +48,9 @@ public:
   bool drive(ControlSource, const std::string &id, uint32_t sequence,
              int rear_direction, int front_direction, int duration_ms,
              int64_t now, std::string &error);
+  bool test_motor(ControlSource, const std::string &id, uint32_t sequence,
+                  int axis, int direction, int percent, int duration_ms,
+                  int64_t now, std::string &error);
   bool adjust_speed(ControlSource source, const std::string &id,
                     uint32_t sequence, int delta, int64_t now,
                     std::string &error);
