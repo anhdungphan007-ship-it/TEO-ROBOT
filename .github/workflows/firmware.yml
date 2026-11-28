@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.2.0 prerelease after successful build
+        description: Publish v0.3.0-diag1 diagnostic prerelease after successful build
         type: boolean
         default: true
 permissions:
@@ -13,8 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   firmware:
-    # v0.3.0 candidate: local ASUS build only; do not allocate a hosted runner.
-    if: ${{ false }}
+    # User authorized GitHub firmware build; flashing is performed manually.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container: espressif/idf:v5.4.2
@@ -34,6 +33,9 @@ jobs:
           /tmp/robot_test
           g++ -std=c++17 -Wall -Wextra -Werror -I components/robot/include components/robot/lab.cpp tests/lab_test.cpp -o /tmp/lab_test
           /tmp/lab_test
+          g++ -std=c++17 -Wall -Wextra -Werror -I components/vehicle/include components/vehicle/vehicle.cpp tests/vehicle_test.cpp -o /tmp/vehicle_test
+          /tmp/vehicle_test
+          python tests/bridge_test.py
           python scripts/check.py
       - name: Build only ESP32-S3 N16R8
         shell: bash
