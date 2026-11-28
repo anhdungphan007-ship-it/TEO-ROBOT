@@ -9,6 +9,7 @@
 #include "nvs_flash.h"
 #include "settings.h"
 #include "teo.hpp"
+#include "vehicle_service.hpp"
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -135,9 +136,10 @@ extern "C" void app_main() {
     }
   }
   cJSON_Delete(schedules);
-  log_event("TÈO AI ROBOT 0.2.0 — headless; mọi ngoại vi chưa kết nối");
+  log_event("TÈO AI ROBOT 0.3.0 — headless; mọi ngoại vi chưa kết nối");
   lab_load();
   network_start();
+  vehicle_start();
   web_start();
   esp_task_wdt_add(nullptr);
   bool accepted = false;
@@ -173,4 +175,5 @@ extern "C" void app_main() {
     vTaskDelay(pdMS_TO_TICKS(50));
   }
 }
+
 

@@ -1,3 +1,15 @@
+# Phạm vi hiện tại: TÈO v0.3.0 — yêu cầu người dùng 28/11/2026
+- Yêu cầu hiện tại thay quy tắc Ubuntu/headless của phiên bản cũ bên dưới: chỉ build trên ASUS, tận dụng F:\APK-Build\TEO-ROBOT; không GitHub-hosted runner, không đổi EMR/Voice Trigger hoặc runner của chúng.
+- Chỉ cơ cấu rear-drive/front-rotate: GPIO1/2 motor sau, GPIO10/42 motor trước. Không dùng differential drive cho xe thật.
+- GPIO/LEDC thật chỉ ở vehicle_service.cpp, không chạy trước xác nhận. Mỗi reset/config/mất Wi-Fi/OTA đều khóa, không tự khôi phục chuyển động.
+- Mặc định 30%, cap50%, front200ms (50–500ms), dead time đảo chiều150ms, heartbeat450ms, lệnh chạy tối đa3s. STOP latch ưu tiên.
+- LED mặc định pin -1 và khóa; GPIO4/5 chỉ đề xuất, phải kiểm tra xung đột và xác nhận điện áp/cực/hạn dòng.
+- AI không được arm/reset/config GPIO. MCP endpoint LAN không đồng nghĩa đã tích hợp vào Xiaozhi; client hiện tại tách ở Android, không sửa pairing tùy tiện.
+- Không flash thay một image Xiaozhi khác nguồn trước khi backup/nhận diện. Không erase toàn Flash/NVS. Không phát hành v0.3.0 final trước kiểm thử phần cứng.
+- Helper ASUS chỉ loopback có token+Origin, hành động cố định. Không thêm shell tùy ý; không log/upload dump chứa thông tin riêng.
+
+## Quy định nền tảng từ giai đoạn v0.1.0 (áp dụng khi không mâu thuẫn phạm vi trên)
+
 # ROBOT TEO
 - Ưu tiên tiết kiệm token; chỉ đọc mã liên quan, không rà soát toàn bộ nhiều lần.
 - Sửa từng phần, không viết lại file nếu không cần. Gộp thay đổi trước build.
@@ -13,3 +25,4 @@
 - Không tự nâng gói/phát sinh phí. Kiểm tra ngân sách; tối đa hai lần build trong nhiệm vụ, sau đó báo lỗi.
 - Không chạm EMR/Voice Trigger/ASUS-EMR. ASUS chỉ tài liệu ở giai đoạn này.
 - Phân biệt kiểm thử host, build firmware và kiểm thử phần cứng. Không tuyên bố ổn định phần cứng khi chưa thử.
+
