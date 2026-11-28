@@ -2,6 +2,8 @@
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "esp_task_wdt.h"
+#include "esp_log.h"
+#include <cstdio>
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "teo.hpp"
@@ -18,6 +20,15 @@ bool motor_initialized = false, light_initialized = false;
 std::atomic<bool> safety_ready{false};
 int light_pins[2] = {-1, -1};
 constexpr int motor_pins[4] = {1, 2, 10, 42};
+static_assert(motor_pins[0] == 1 && motor_pins[1] == 2 &&
+              motor_pins[2] == 10 && motor_pins[3] == 42,
+              "Confirmed wiring: IN1=1 IN2=2 IN3=10 IN4=42");
+int applied_percent[6] = {-1, -1, -1, -1, -1, -1};
+int peak_percent[4] = {0, 0, 0, 0}, peak_duty[4] = {0, 0, 0, 0};
+esp_err_t last_pwm_error = ESP_OK;
+uint32_t received_commands = 0, rejected_commands = 0;
+std::string last_action = "none", last_result = "boot_disarmed";
+int64_t last_command_ms = 0;
 const char *source_name(teo::ControlSource s) {
   return s == teo::ControlSource::Phone   ? "phone"
          : s == teo::ControlSource::Voice ? "voice"
@@ -36,7 +47,14 @@ bool pwm_channel(int gpio, int channel, ledc_timer_t timer) {
   c.timer_sel = timer;
   c.duty = 0;
   c.hpoint = 0;
-  return ledc_channel_config(&c) == ESP_OK;
+  last_pwm_error = ledc_channel_config(&c);
+  if (last_pwm_error == ESP_OK && channel < 4)
+    last_pwm_error = gpio_input_enable(static_cast<gpio_num_t>(gpio));
+  applied_percent[channel] = last_pwm_error == ESP_OK ? 0 : -1;
+  if (last_pwm_error != ESP_OK)
+    ESP_LOGE("TEO_PWM", "init GPIO%d channel=%d error=%s", gpio, channel,
+             esp_err_to_name(last_pwm_error));
+  return last_pwm_error == ESP_OK;
 }
 bool timer(ledc_timer_t id, int freq) {
   ledc_timer_config_t c{};
@@ -45,25 +63,41 @@ bool timer(ledc_timer_t id, int freq) {
   c.timer_num = id;
   c.freq_hz = freq;
   c.clk_cfg = LEDC_AUTO_CLK;
-  return ledc_timer_config(&c) == ESP_OK;
+  last_pwm_error = ledc_timer_config(&c);
+  if (last_pwm_error != ESP_OK)
+    ESP_LOGE("TEO_PWM", "timer=%d freq=%d error=%s", int(id), freq,
+             esp_err_to_name(last_pwm_error));
+  return last_pwm_error == ESP_OK;
 }
 bool duty(int channel, int percent) {
+  percent = std::clamp(percent, 0, 100);
+  if (applied_percent[channel] == percent) return true;
   auto c = static_cast<ledc_channel_t>(channel);
-  return ledc_set_duty(LEDC_LOW_SPEED_MODE, c,
-                       std::clamp(percent, 0, 100) * 255 / 100) == ESP_OK &&
-         ledc_update_duty(LEDC_LOW_SPEED_MODE, c) == ESP_OK;
+  esp_err_t error = ledc_set_duty(LEDC_LOW_SPEED_MODE, c, percent * 255 / 100);
+  if (error == ESP_OK) error = ledc_update_duty(LEDC_LOW_SPEED_MODE, c);
+  if (error != ESP_OK) {
+    last_pwm_error = error;
+    ESP_LOGE("TEO_PWM", "channel=%d requested=%d%% error=%s", channel,
+             percent, esp_err_to_name(error));
+    return false;
+  }
+  applied_percent[channel] = percent;
+  return true;
 }
 void outputs() {
   auto p = car.output();
   bool ok = true;
   if (motor_initialized)
     for (int a = 0; a < 2; a++) {
-      ok = duty(a * 2, 0) && ok;
-      ok = duty(a * 2 + 1, 0) && ok;
-      if (p[a] > 0)
-        ok = duty(a * 2, p[a]) && ok;
-      else if (p[a] < 0)
-        ok = duty(a * 2 + 1, -p[a]) && ok;
+      // Clear the opposite leg before setting the active leg. Do not pulse
+      // both legs off on every 20 ms tick when duty has not changed.
+      if (p[a] >= 0) {
+        ok = duty(a * 2 + 1, 0) && ok;
+        if (ok) ok = duty(a * 2, p[a]);
+      } else {
+        ok = duty(a * 2, 0) && ok;
+        if (ok) ok = duty(a * 2 + 1, -p[a]);
+      }
     }
   if (light_initialized)
     for (int a = 0; a < 2; a++)
@@ -79,7 +113,22 @@ void outputs() {
         if (light_pins[i] >= 0)
           ledc_stop(LEDC_LOW_SPEED_MODE, static_cast<ledc_channel_t>(4 + i), 0);
     motor_initialized = light_initialized = false;
+    std::fill(std::begin(applied_percent), std::end(applied_percent), -1);
     log_event("Lỗi ghi PWM; đã khóa đầu ra, không tự chạy lại");
+  }
+  if (motor_initialized)
+    for (int i = 0; i < 4; i++)
+      if (applied_percent[i] > peak_percent[i]) {
+        peak_percent[i] = applied_percent[i];
+        peak_duty[i] = int(ledc_get_duty(LEDC_LOW_SPEED_MODE,
+                                        static_cast<ledc_channel_t>(i)));
+      }
+  static std::array<int, 2> previous{{0, 0}};
+  auto actual = car.output();
+  if (actual != previous) {
+    ESP_LOGI("TEO_PWM", "output rear=%d%% front=%d%% armed=%d reason=%s",
+             actual[0], actual[1], int(car.armed), car.reason.c_str());
+    previous = actual;
   }
 }
 bool pins_free(bool lights, std::string &error) {
@@ -309,6 +358,27 @@ bool action(cJSON *o, bool voice, std::string &message) {
                     : "Không lưu được NVS; đầu ra khóa";
     return saved;
   }
+  if (a == "test_motor") {
+    if (voice) {
+      message = "Chỉ kiểm thử từ Dashboard, không qua AI";
+      return false;
+    }
+    int axis, direction, percent, duration;
+    if (sequence < 1 || !integer(o, "motor", 0, 1, axis) ||
+        !integer(o, "direction", -1, 1, direction) || direction == 0 ||
+        !integer(o, "pwm", 10, 50, percent) ||
+        !integer(o, "duration_ms", 100, 400, duration)) {
+      message = "Thông số kiểm thử không hợp lệ";
+      return false;
+    }
+    bool ok = car.test_motor(source, session, sequence, axis, direction,
+                             percent, duration, now_ms(), message);
+    if (ok) message = "Đã nhận test motor " + std::string(axis == 0 ? "sau" : "trước") +
+      "; PWM mục tiêu " + std::to_string(percent) + "%, tối đa " +
+      std::to_string(axis == 1 ? std::min(duration, car.config.front_ms) : duration) +
+      " ms; cần quan sát/đo điện thực tế";
+    return ok;
+  }
   if (a == "drive") {
     int rd, fd, duration;
     if (sequence < 1 || !integer(o, "rear", -1, 1, rd) ||
@@ -347,14 +417,40 @@ bool action(cJSON *o, bool voice, std::string &message) {
   message = "Hành động không được cho phép";
   return false;
 }
+void record_command(cJSON *o, bool voice, bool ok, const std::string &message) {
+  received_commands++;
+  if (!ok) rejected_commands++;
+  last_action = string(o, "action");
+  if (last_action.empty() || last_action.size() > 32 ||
+      !std::all_of(last_action.begin(), last_action.end(),
+                   [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; }))
+    last_action = "invalid";
+  if (ok && (last_action == "drive" || last_action == "test_motor")) {
+    std::fill(std::begin(peak_percent), std::end(peak_percent), 0);
+    std::fill(std::begin(peak_duty), std::end(peak_duty), 0);
+  }
+  last_result = message;
+  last_command_ms = now_ms();
+  if (last_action != "heartbeat")
+    log_event("RX " + std::string(voice ? "MCP" : "Dashboard") +
+              " action=" + last_action + " result=" + (ok ? "OK" : "REJECT") +
+              " armed=" + std::to_string(car.armed) +
+              " rear=" + std::to_string(car.output()[0]) +
+              " front=" + std::to_string(car.output()[1]) +
+              " reason=" + car.reason + " message=" + message);
+}
 esp_err_t handle(httpd_req_t *r) {
-  if (!authorize(r))
+  if (!authorize(r)) {
+    ESP_LOGW("TEO_VEHICLE", "request rejected: authentication");
     return ESP_OK;
+  }
   if (r->method == HTTP_GET)
     return respond(r, vehicle_status());
   auto *o = read_body(r);
-  if (!o)
+  if (!o) {
+    ESP_LOGW("TEO_VEHICLE", "request rejected: invalid JSON or body length");
     return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+  }
   std::string message;
   bool ok;
   {
@@ -365,10 +461,9 @@ esp_err_t handle(httpd_req_t *r) {
       ok = false;
       message = "PWM lỗi, đầu ra đã khóa";
     }
+    record_command(o, false, ok, message);
   }
   cJSON_Delete(o);
-  if (message != "heartbeat")
-    log_event(std::string(ok ? "Xe: " : "Từ chối: ") + message);
   auto *result = cJSON_CreateObject();
   cJSON_AddBoolToObject(result, "ok", ok);
   cJSON_AddStringToObject(result, "message", message.c_str());
@@ -421,6 +516,7 @@ esp_err_t mcp(httpd_req_t *r) {
         ok = false;
         message = "PWM lỗi, đầu ra đã khóa";
       }
+      record_command(args, true, ok, message);
     } else
       message = "Unknown tool";
     auto *result = cJSON_AddObjectToObject(reply, "result");
@@ -462,7 +558,35 @@ void task(void *) {
 cJSON *vehicle_status() {
   Lock lock;
   auto *o = cJSON_CreateObject();
-  cJSON_AddStringToObject(o, "version", "0.3.0");
+  cJSON_AddStringToObject(o, "version", "0.3.0-diag1");
+  cJSON_AddBoolToObject(o, "motor_initialized", motor_initialized);
+  cJSON_AddBoolToObject(o, "safety_ready", safety_ready.load());
+  cJSON_AddStringToObject(o, "last_pwm_error", esp_err_to_name(last_pwm_error));
+  cJSON_AddNumberToObject(o, "received_commands", received_commands);
+  cJSON_AddNumberToObject(o, "rejected_commands", rejected_commands);
+  cJSON_AddNumberToObject(o, "last_command_ms", last_command_ms);
+  cJSON_AddStringToObject(o, "last_action", last_action.c_str());
+  cJSON_AddStringToObject(o, "last_result", last_result.c_str());
+  cJSON_AddNumberToObject(o, "pwm_frequency_hz", 1000);
+  cJSON_AddNumberToObject(o, "pwm_resolution_bits", 8);
+  auto *pins = cJSON_AddArrayToObject(o, "motor_gpio");
+  for (int i = 0; i < 4; i++) {
+    auto *pin = cJSON_CreateObject();
+    cJSON_AddItemToArray(pins, pin);
+    cJSON_AddNumberToObject(pin, "driver_input", i + 1);
+    cJSON_AddNumberToObject(pin, "gpio", motor_pins[i]);
+    cJSON_AddNumberToObject(pin, "channel", i);
+    cJSON_AddNumberToObject(pin, "last_peak_percent", peak_percent[i]);
+    cJSON_AddNumberToObject(pin, "last_peak_duty_readback", peak_duty[i]);
+    cJSON_AddBoolToObject(pin, "initialized", motor_initialized);
+    cJSON_AddNumberToObject(pin, "applied_percent",
+                            motor_initialized ? applied_percent[i] : 0);
+    cJSON_AddNumberToObject(pin, "duty_readback",
+      motor_initialized ? int(ledc_get_duty(LEDC_LOW_SPEED_MODE,
+                                           static_cast<ledc_channel_t>(i))) : -1);
+    cJSON_AddNumberToObject(pin, "sample_level",
+      motor_initialized ? gpio_get_level(static_cast<gpio_num_t>(motor_pins[i])) : -1);
+  }
   cJSON_AddStringToObject(o, "drive_model", "rear_drive_front_rotate");
   cJSON_AddBoolToObject(o, "armed", car.armed);
   cJSON_AddBoolToObject(o, "estop", car.estop);
@@ -490,6 +614,8 @@ cJSON *vehicle_status() {
 }
 void vehicle_start() {
   mutex = xSemaphoreCreateMutex();
+  ESP_LOGI("TEO_VEHICLE",
+           "boot 0.3.0-diag1: rear IN1=GPIO1 IN2=GPIO2; front IN3=GPIO10 IN4=GPIO42; outputs DISARMED");
   auto *saved = cJSON_Parse(load_data("vehicle_v3", "{}").c_str());
   auto c = car.config;
   int v;
