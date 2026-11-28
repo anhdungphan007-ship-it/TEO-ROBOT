@@ -6,6 +6,7 @@
 #include "mbedtls/pk.h"
 #include "mbedtls/sha256.h"
 #include "teo.hpp"
+#include "vehicle_service.hpp"
 #include <cstring>
 #include <vector>
 extern const unsigned char ota_key_start[] asm("_binary_ota_public_pem_start");
@@ -40,8 +41,10 @@ static void restart_cb(void *) { esp_restart(); }
 esp_err_t ota_upload(httpd_req_t *r) {
   if (!authorize(r))
     return ESP_OK;
+  const bool vehicle_stopped = vehicle_begin_ota();
+  struct VehicleUpdateGuard { ~VehicleUpdateGuard(){ vehicle_end_ota(); } } update_guard;
   xSemaphoreTake(state_mutex, portMAX_DELAY);
-  bool moving = robot.motor.left || robot.motor.right;
+  bool moving = !vehicle_stopped || robot.motor.left || robot.motor.right;
   for (const auto& w:lab.wheels) moving = moving || w.pwm;
   lab.stop("ota_stopped");
   robot.stop();
@@ -159,4 +162,5 @@ esp_err_t ota_upload(httpd_req_t *r) {
     esp_timer_start_once(timer, 2000000);
   return ESP_OK;
 }
+
 

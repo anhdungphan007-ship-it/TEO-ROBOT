@@ -6,6 +6,7 @@
 #include "esp_psram.h"
 #include "esp_timer.h"
 #include "teo.hpp"
+#include "vehicle_service.hpp"
 #include <cmath>
 #include <cstring>
 #include <ctime>
@@ -94,6 +95,7 @@ static esp_err_t route(httpd_req_t *r) {
     cJSON_AddNumberToObject(o, "sim_left", robot.motor.left);
     cJSON_AddNumberToObject(o, "sim_right", robot.motor.right);
     xSemaphoreGive(state_mutex);
+    cJSON_AddItemToObject(o, "vehicle", vehicle_status());
     char *p = cJSON_PrintUnformatted(o);
     auto e = json(r, p);
     cJSON_free(p);
@@ -119,6 +121,7 @@ static esp_err_t route(httpd_req_t *r) {
   std::string result = "Đã lưu";
   bool ok = true;
   if (!strcmp(r->uri, "/api/lab")) {
+    if (!strcmp(str(o,"action"),"config")) vehicle_stop_all("lab_configuration_changed");
     xSemaphoreTake(state_mutex, portMAX_DELAY);
     ok = lab_request(o,result);
     xSemaphoreGive(state_mutex);
@@ -223,7 +226,7 @@ static esp_err_t route(httpd_req_t *r) {
 void web_start() {
   httpd_config_t c = HTTPD_DEFAULT_CONFIG();
   c.stack_size = 12288;
-  c.max_uri_handlers = 16;
+  c.max_uri_handlers = 20;
   c.recv_wait_timeout = 10;
   c.lru_purge_enable = true;
   httpd_handle_t server = nullptr;
@@ -251,6 +254,8 @@ void web_start() {
   u.method = HTTP_POST;
   u.handler = ota_upload;
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &u));
+  vehicle_register(server);
   log_event("Web Dashboard sẵn sàng");
 }
+
 
