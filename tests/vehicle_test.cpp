@@ -82,6 +82,31 @@ int main() {
   assert(
       apply_phrase(v, "Tèo ơi, dừng lại.", ControlSource::Voice, "z", 2, 0, e));
   assert(v.estop);
+
+  // Standalone motor tests use the actual safety/lease logic, never arbitrary GPIO.
+  Vehicle diagnostic;
+  assert(!diagnostic.test_motor(ControlSource::Phone, "test", 1, 0, 1, 30, 200, 0, e));
+  assert(diagnostic.arm(true, true, true, e));
+  assert(!diagnostic.test_motor(ControlSource::Phone, "test", 1, 2, 1, 30, 200, 0, e));
+  assert(!diagnostic.test_motor(ControlSource::Phone, "test", 1, 0, 0, 30, 200, 0, e));
+  assert(!diagnostic.test_motor(ControlSource::Phone, "test", 1, 0, 1, 51, 200, 0, e));
+  assert(!diagnostic.test_motor(ControlSource::Phone, "test", 1, 0, 1, 30, 401, 0, e));
+  assert(diagnostic.test_motor(ControlSource::Phone, "test", 1, 0, 1, 40, 300, 0, e));
+  ticks(diagnostic, 0, 160);
+  assert(diagnostic.rear.actual == 40 && diagnostic.front.actual == 0);
+  assert(diagnostic.config.rear_speed == 30); // test PWM does not persist configuration
+  assert(!diagnostic.test_motor(ControlSource::Phone, "test", 2, 1, 1, 30, 200, 160, e));
+  diagnostic.tick(300, true);
+  assert(!diagnostic.moving());
+  assert(!diagnostic.test_motor(ControlSource::Phone, "test", 1, 1, 1, 30, 200, 320, e));
+  assert(diagnostic.test_motor(ControlSource::Phone, "test", 2, 1, 1, 30, 400, 320, e));
+  ticks(diagnostic, 320, 480);
+  assert(diagnostic.rear.actual == 0 && diagnostic.front.actual == 30);
+  diagnostic.tick(520, true); // front_ms remains capped at 200 ms
+  assert(!diagnostic.moving());
+  diagnostic.emergency();
+  assert(!diagnostic.test_motor(ControlSource::Phone, "test", 3, 0, 1, 30, 200, 540, e));
+
   std::cout
       << "PASS vehicle: boot locks, confirmations, speed cap/ramp, reversal "
          "gap, replay barrier, ownership, heartbeat, front pulse, Wi-Fi loss, "
