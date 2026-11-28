@@ -42,7 +42,7 @@ esp_err_t ota_upload(httpd_req_t *r) {
   if (!authorize(r))
     return ESP_OK;
   const bool vehicle_stopped = vehicle_begin_ota();
-  struct VehicleUpdateGuard { ~VehicleUpdateGuard(){ vehicle_end_ota(); } } update_guard;
+  struct VehicleUpdateGuard { bool reboot_pending=false; ~VehicleUpdateGuard(){ if(!reboot_pending)vehicle_end_ota(); } } update_guard;
   xSemaphoreTake(state_mutex, portMAX_DELAY);
   bool moving = !vehicle_stopped || robot.motor.left || robot.motor.right;
   for (const auto& w:lab.wheels) moving = moving || w.pwm;
@@ -153,6 +153,7 @@ esp_err_t ota_upload(httpd_req_t *r) {
     return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST,
                                "Ảnh firmware bị từ chối");
   log_event("OTA chữ ký/SHA256 hợp lệ; chuẩn bị khởi động lại");
+  update_guard.reboot_pending=true; // Keep outputs locked until reset, including the restart delay.
   httpd_resp_sendstr(r, "OTA thành công; khởi động lại sau 2 giây");
   esp_timer_handle_t timer;
   esp_timer_create_args_t args{};
