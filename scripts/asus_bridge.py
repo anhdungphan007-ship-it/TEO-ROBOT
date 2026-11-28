@@ -88,7 +88,7 @@ def inspect():
     for file in ['CMakeLists.txt','sdkconfig','sdkconfig.defaults','AGENTS.md']:
         p=WORK/file
         if p.is_file():local.append({'file':file,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})
-    info={'root':str(WORK),'idf':str(idf)if idf else None,'ports':ports(),'source_files':local,'local_source_changes':local_source_changes(),'host':os.environ.get('COMPUTERNAME','unknown'),'firmware_runtime_version':'Chưa đọc từ thiết bị','source_version':'0.3.0 candidate'}
+    info={'root':str(WORK),'idf':str(idf)if idf else None,'ports':ports(),'source_files':local,'local_source_changes':local_source_changes(),'host':os.environ.get('COMPUTERNAME','unknown'),'firmware_runtime_version':'Chưa đọc từ thiết bị','source_version':'0.3.0-diag1 candidate'}
     with LOCK:STATE['inspection']=info
     log('Đã kiểm tra môi trường; chưa sửa Flash/NVS hoặc chạy motor.')
 
@@ -178,7 +178,7 @@ def build():
     env.setdefault('CCACHE_DIR',str(WORK/'ccache'))
     idf_command([idf/'tools/idf.py','-D','IDF_TARGET=esp32s3','build'],cwd=stage,timeout=1500)
     app=stage/'build/teo-robot-n16r8.bin';raw=app.read_bytes()
-    if raw[0]!=0xe9 or struct.unpack_from('<H',raw,12)[0]!=9 or raw[48:80].split(b'\0')[0]!=b'0.3.0':raise RuntimeError('Binary không đúng S3 v0.3.0')
+    if raw[0]!=0xe9 or struct.unpack_from('<H',raw,12)[0]!=9 or raw[48:80].split(b'\0')[0]!=b'0.3.0-diag1':raise RuntimeError('Binary không đúng S3 v0.3.0-diag1')
     if len(raw)>0x600000:raise RuntimeError('App vượt OTA slot')
     idf_command(['-m','esptool','--chip','esp32s3','image_info',str(app)])
     idf_command([idf/'tools/idf.py','size'],cwd=stage)
