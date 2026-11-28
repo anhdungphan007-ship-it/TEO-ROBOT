@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.3.0-diag1 diagnostic prerelease after successful build
+        description: Publish v0.3.1 diagnostic prerelease after successful build
         type: boolean
         default: true
 permissions:
@@ -37,6 +37,7 @@ jobs:
           /tmp/vehicle_test
           python tests/bridge_test.py
           python scripts/check.py
+          python -c "from pathlib import Path; assert Path('main/ota_public.pem').read_bytes()==Path('phone/app/src/main/assets/ota_public.pem').read_bytes()"
       - name: Build only ESP32-S3 N16R8
         shell: bash
         run: |
@@ -51,12 +52,55 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           python scripts/package.py
+          python scripts/verify_v031.py
           cp firmware-size.txt dist/
-      - name: Publish firmware to Releases without Actions artifacts
+      - name: Stage firmware draft without Actions artifacts
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: python scripts/release.py
-
-
+  phone:
+    needs: firmware
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v3
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
+      - name: Android SDK and pinned Opus source
+        shell: bash
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          mkdir -p vendor
+          git clone --no-checkout https://github.com/xiph/opus.git vendor/opus
+          git -C vendor/opus checkout ddbe48383984d56acd9e1ab6a090c54ca6b735a6
+          test "$(git -C vendor/opus rev-parse HEAD)" = ddbe48383984d56acd9e1ab6a090c54ca6b735a6
+      - name: Restore or initialize private signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
+        run: python scripts/phone_signing.py
+      - name: Protocol tests and Android release build
+        working-directory: phone
+        run: gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs phone/app/build/outputs/apk/release/app-release.apk | tee APK-VERIFY.txt
+          python -c "from pathlib import Path; assert '1289d3a5eead4ab5539bac67907c603ce6b3e903376432997fa31ef645198047' in Path('APK-VERIFY.txt').read_text(), 'APK signing identity changed'"
+      - name: Finalize combined release only after APK verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/finalize_v031.py
