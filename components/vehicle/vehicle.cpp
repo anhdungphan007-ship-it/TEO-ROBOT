@@ -159,6 +159,28 @@ bool Vehicle::drive(ControlSource source, const std::string &id,
   reason = "command_accepted_no_position_feedback";
   return true;
 }
+bool Vehicle::test_motor(ControlSource source, const std::string &id,
+                         uint32_t sequence, int axis, int direction,
+                         int percent, int duration, int64_t now,
+                         std::string &error) {
+  if (axis < 0 || axis > 1 || (direction != -1 && direction != 1) ||
+      percent < 10 || percent > 50 || duration < 100 || duration > 400) {
+    error = "Test: motor 0/1, chiều -1/1, PWM 10–50%, xung 100–400 ms";
+    return false;
+  }
+  if (moving()) {
+    error = "Dừng motor trước khi kiểm thử độc lập";
+    return false;
+  }
+  // Keep arming, replay, ownership, front pulse and Wi-Fi/OTA interlocks.
+  if (!drive(source, id, sequence, axis == 0 ? direction : 0,
+             axis == 1 ? direction : 0, duration, now, error))
+    return false;
+  if (axis == 0) rear.target = direction * percent;
+  else front.target = direction * percent;
+  reason = axis == 0 ? "test_rear" : "test_front";
+  return true;
+}
 bool Vehicle::adjust_speed(ControlSource source, const std::string &id,
                            uint32_t sequence, int delta, int64_t now,
                            std::string &error) {
