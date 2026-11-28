@@ -107,6 +107,15 @@ int main() {
   diagnostic.emergency();
   assert(!diagnostic.test_motor(ControlSource::Phone, "test", 3, 0, 1, 30, 200, 540, e));
 
+  Vehicle voice_cap;
+  auto voice_config=voice_cap.config;voice_config.front_ms=500;
+  assert(voice_cap.configure(voice_config,e));assert(voice_cap.arm(true,true,true,e));
+  assert(voice_cap.drive(ControlSource::Voice,"cap",1,0,1,3000,0,e));
+  ticks(voice_cap,0,180);assert(voice_cap.front.actual>0);
+  voice_cap.tick(200,true);assert(!voice_cap.moving());
+  assert(voice_cap.drive(ControlSource::Phone,"manual",1,0,1,400,300,e));
+  ticks(voice_cap,300,600);assert(voice_cap.front.actual>0);
+  voice_cap.tick(700,true);assert(!voice_cap.moving());
   std::cout
       << "PASS vehicle: boot locks, confirmations, speed cap/ramp, reversal "
          "gap, replay barrier, ownership, heartbeat, front pulse, Wi-Fi loss, "

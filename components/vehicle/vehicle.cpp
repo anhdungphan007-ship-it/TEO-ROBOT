@@ -155,7 +155,7 @@ bool Vehicle::drive(ControlSource source, const std::string &id,
   rear.target = rd * config.rear_speed;
   front.target = fd * config.front_speed;
   rear_until = rd ? now + duration : 0;
-  front_until = fd ? now + std::min(duration, config.front_ms) : 0;
+  front_until = fd ? now + std::min(duration, source == ControlSource::Voice ? std::min(config.front_ms, 200) : config.front_ms) : 0;
   reason = "command_accepted_no_position_feedback";
   return true;
 }

@@ -558,7 +558,7 @@ void task(void *) {
 cJSON *vehicle_status() {
   Lock lock;
   auto *o = cJSON_CreateObject();
-  cJSON_AddStringToObject(o, "version", "0.3.0-diag1");
+  cJSON_AddStringToObject(o, "version", "0.3.1");
   cJSON_AddBoolToObject(o, "motor_initialized", motor_initialized);
   cJSON_AddBoolToObject(o, "safety_ready", safety_ready.load());
   cJSON_AddStringToObject(o, "last_pwm_error", esp_err_to_name(last_pwm_error));
@@ -609,13 +609,13 @@ cJSON *vehicle_status() {
   cJSON_AddBoolToObject(c, "speaking_blink", car.config.speaking_blink);
   cJSON_AddNumberToObject(c, "light_gpio0", car.config.light_gpio[0]);
   cJSON_AddNumberToObject(c, "light_gpio1", car.config.light_gpio[1]);
-  cJSON_AddStringToObject(o, "xiaozhi", "local_mcp_ready_bridge_not_verified");
+  cJSON_AddStringToObject(o, "xiaozhi", "phone_websocket_mcp_bridge");
   return o;
 }
 void vehicle_start() {
   mutex = xSemaphoreCreateMutex();
   ESP_LOGI("TEO_VEHICLE",
-           "boot 0.3.0-diag1: rear IN1=GPIO1 IN2=GPIO2; front IN3=GPIO10 IN4=GPIO42; outputs DISARMED");
+           "boot 0.3.1: rear IN1=GPIO1 IN2=GPIO2; front IN3=GPIO10 IN4=GPIO42; outputs DISARMED");
   auto *saved = cJSON_Parse(load_data("vehicle_v3", "{}").c_str());
   auto c = car.config;
   int v;

@@ -6,7 +6,7 @@ final class Protocol {
   try {URI u=new URI(value.trim());if(!scheme.equals(u.getScheme())||u.getHost()==null||u.getRawUserInfo()!=null||u.getFragment()!=null)throw new IllegalArgumentException();return u.toString();}
   catch(Exception e){throw new IllegalArgumentException("Địa chỉ phải dùng "+scheme+", không chứa tài khoản hoặc fragment");}
  }
- static String hello(){return "{\"type\":\"hello\",\"version\":1,\"transport\":\"websocket\",\"features\":{\"mcp\":false},\"audio_params\":{\"format\":\"opus\",\"sample_rate\":16000,\"channels\":1,\"frame_duration\":60}}";}
+ static String hello(){return "{\"type\":\"hello\",\"version\":1,\"transport\":\"websocket\",\"features\":{\"mcp\":true},\"audio_params\":{\"format\":\"opus\",\"sample_rate\":16000,\"channels\":1,\"frame_duration\":60}}";}
  static String listen(String session,String state,String text)throws JSONException{
   JSONObject j=new JSONObject().put("session_id",session).put("type","listen").put("state",state);
   if("start".equals(state))j.put("mode","manual");if(text!=null)j.put("text",text);return j.toString();
