@@ -1,5 +1,5 @@
 # Phạm vi hiện tại: TÈO v0.3.0 — yêu cầu người dùng 28/11/2026
-- Yêu cầu hiện tại thay quy tắc Ubuntu/headless của phiên bản cũ bên dưới: chỉ build trên ASUS, tận dụng F:\APK-Build\TEO-ROBOT; không GitHub-hosted runner, không đổi EMR/Voice Trigger hoặc runner của chúng.
+- Yêu cầu mới nhất 28/11/2026: sửa và build firmware trên GitHub Ubuntu để người dùng tải binary và tự nạp bằng tool. Cho phép workflow_dispatch Ubuntu một board, tối đa hai lần build; không yêu cầu Python/helper ASUS cho luồng này. Không đổi EMR/Voice Trigger hoặc runner của chúng.
 - Chỉ cơ cấu rear-drive/front-rotate: GPIO1/2 motor sau, GPIO10/42 motor trước. Không dùng differential drive cho xe thật.
 - GPIO/LEDC thật chỉ ở vehicle_service.cpp, không chạy trước xác nhận. Mỗi reset/config/mất Wi-Fi/OTA đều khóa, không tự khôi phục chuyển động.
 - Mặc định 30%, cap50%, front200ms (50–500ms), dead time đảo chiều150ms, heartbeat450ms, lệnh chạy tối đa3s. STOP latch ưu tiên.
