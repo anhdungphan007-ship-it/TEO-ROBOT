@@ -22,7 +22,7 @@ bool authorize(httpd_req_t *r) {
   if (httpd_req_get_hdr_value_str(r, "X-TEO-Token", h, sizeof(h)) != ESP_OK ||
       admin_token.size() != 32 || strlen(h) != 32) {
     httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED,
-                        "Cần token quản trị từ USB serial");
+                        "Chưa có token Dashboard; nhập token đã lưu ở trang đăng nhập");
     return false;
   }
   unsigned diff = 0;
@@ -75,6 +75,7 @@ static esp_err_t route(httpd_req_t *r) {
     esp_flash_get_size(nullptr, &flash);
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "version", esp_app_get_description()->version);
+    cJSON_AddStringToObject(o, "board", "esp32s3-n16r8");
     cJSON_AddStringToObject(o, "idf", esp_app_get_description()->idf_ver);
     cJSON_AddNumberToObject(o, "uptime", esp_timer_get_time() / 1000000);
     cJSON_AddNumberToObject(
