@@ -139,7 +139,7 @@ static esp_err_t route(httpd_req_t *r) {
     else if(cmd!="stop" && cmd!="Dừng lại") supported=false;
     ok = supported && lab.drive(pwm,esp_timer_get_time());
     robot.stop(); simulation_deadline=0;
-    result=supported?lab.reason:"Navigation unavailable";
+    result=supported?("SIMULATION ONLY: "+lab.reason+"; no GPIO output. Use Xe & Den /api/vehicle"):"Navigation unavailable";
     xSemaphoreGive(state_mutex);
     log_event(result);
   } else if (!strcmp(r->uri, "/api/ack")) {
