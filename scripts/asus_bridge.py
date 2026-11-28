@@ -2,7 +2,16 @@
 """Local-only ASUS build/probe bridge. No arbitrary commands, no external bind."""
 import base64, binascii, hashlib, http.server, json, os, pathlib, re, secrets, shutil, struct, subprocess, sys, threading, time, urllib.parse, webbrowser
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-WORK=pathlib.Path(r'F:\APK-Build\TEO-ROBOT')
+def choose_work_dir():
+    # Preserve an existing project first; do not assume this PC has drive F:.
+    drives=[pathlib.Path(d) for d in ['F:\\','D:\\','C:\\']]
+    for drive in drives:
+        folder=drive/'APK-Build'/'TEO-ROBOT'
+        if folder.is_dir():return folder
+    for drive in drives:
+        if drive.is_dir():return drive/'APK-Build'/'TEO-ROBOT'
+    return pathlib.Path.home()/'TEO-Build'/'TEO-ROBOT'
+WORK=choose_work_dir()
 AUTH=secrets.token_hex(32)
 STATE={'busy':False,'action':'idle','log':[],'inspection':None,'backup':None,'build':None,'serial':None}
 LOCK=threading.Lock()
@@ -22,11 +31,16 @@ def log(message):
 def existing_idf():
     candidates=[]
     if os.environ.get('IDF_PATH'):candidates.append(pathlib.Path(os.environ['IDF_PATH']))
-    for base in [WORK,WORK.parent/'ESP32-Build',WORK.parent/'Espressif',pathlib.Path(r'F:\Espressif'),pathlib.Path(r'C:\Espressif')]:
+    bases=[WORK,WORK.parent/'ESP32-Build',WORK.parent/'Espressif',
+           pathlib.Path(r'F:\Espressif'),pathlib.Path(r'D:\Espressif'),pathlib.Path(r'C:\Espressif'),
+           pathlib.Path.home()/'esp',pathlib.Path.home()/'Espressif']
+    if os.environ.get('LOCALAPPDATA'):bases.append(pathlib.Path(os.environ['LOCALAPPDATA'])/'Espressif')
+    for base in bases:
         candidates += [base,base/'esp-idf',base/'frameworks'/'esp-idf-v5.4.2',base/'frameworks'/'esp-idf-v5.4.1',base/'frameworks'/'esp-idf-v5.5.1']
         if base.exists():
             candidates += [p.parent for p in base.glob('*/export.bat')]
             candidates += [p.parent for p in base.glob('frameworks/*/export.bat')]
+            candidates += [p.parent for p in base.glob('*/esp-idf/export.bat')]
     for p in candidates:
         if (p/'export.bat').is_file() and (p/'tools/idf.py').is_file():return p.resolve()
     return None
@@ -88,7 +102,7 @@ def inspect():
     for file in ['CMakeLists.txt','sdkconfig','sdkconfig.defaults','AGENTS.md']:
         p=WORK/file
         if p.is_file():local.append({'file':file,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})
-    info={'root':str(WORK),'idf':str(idf)if idf else None,'ports':ports(),'source_files':local,'local_source_changes':local_source_changes(),'host':os.environ.get('COMPUTERNAME','unknown'),'firmware_runtime_version':'Chưa đọc từ thiết bị','source_version':'0.3.0 candidate'}
+    info={'root':str(WORK),'idf':str(idf)if idf else None,'ports':ports(),'source_files':local,'local_source_changes':local_source_changes(),'host':os.environ.get('COMPUTERNAME','unknown'),'firmware_runtime_version':'Chưa đọc từ thiết bị','source_version':'0.3.0-diag1 candidate'}
     with LOCK:STATE['inspection']=info
     log('Đã kiểm tra môi trường; chưa sửa Flash/NVS hoặc chạy motor.')
 
@@ -178,7 +192,7 @@ def build():
     env.setdefault('CCACHE_DIR',str(WORK/'ccache'))
     idf_command([idf/'tools/idf.py','-D','IDF_TARGET=esp32s3','build'],cwd=stage,timeout=1500)
     app=stage/'build/teo-robot-n16r8.bin';raw=app.read_bytes()
-    if raw[0]!=0xe9 or struct.unpack_from('<H',raw,12)[0]!=9 or raw[48:80].split(b'\0')[0]!=b'0.3.0':raise RuntimeError('Binary không đúng S3 v0.3.0')
+    if raw[0]!=0xe9 or struct.unpack_from('<H',raw,12)[0]!=9 or raw[48:80].split(b'\0')[0]!=b'0.3.0-diag1':raise RuntimeError('Binary không đúng S3 v0.3.0-diag1')
     if len(raw)>0x600000:raise RuntimeError('App vượt OTA slot')
     idf_command(['-m','esptool','--chip','esp32s3','image_info',str(app)])
     idf_command([idf/'tools/idf.py','size'],cwd=stage)

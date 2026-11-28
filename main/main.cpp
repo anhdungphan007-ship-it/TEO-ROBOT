@@ -136,7 +136,7 @@ extern "C" void app_main() {
     }
   }
   cJSON_Delete(schedules);
-  log_event("TÈO AI ROBOT 0.3.0 — headless; mọi ngoại vi chưa kết nối");
+  log_event("TÈO 0.3.0-diag1: adapter hai motor GPIO1/2/10/42, khóa sau boot; đèn chờ xác nhận");
   lab_load();
   network_start();
   vehicle_start();
