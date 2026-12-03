@@ -7,6 +7,7 @@
 #include "mbedtls/sha256.h"
 #include "teo.hpp"
 #include "vehicle_service.hpp"
+#include "auto_ota.hpp"
 #include <cstring>
 #include <vector>
 extern const unsigned char ota_key_start[] asm("_binary_ota_public_pem_start");
@@ -41,8 +42,11 @@ static void restart_cb(void *) { esp_restart(); }
 esp_err_t ota_upload(httpd_req_t *r) {
   if (!authorize(r))
     return ESP_OK;
-  const bool vehicle_stopped = vehicle_begin_ota();
-  struct VehicleUpdateGuard { bool reboot_pending=false; ~VehicleUpdateGuard(){ if(!reboot_pending)vehicle_end_ota(); } } update_guard;
+  if(!auto_ota_power_confirmed())return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Chưa xác nhận nguồn ổn định; vào Dashboard mục Auto OTA để xác nhận");
+  if(!auto_ota_layout_ok()||!vehicle_acquire_safe_ota())return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Cần motor đã khóa/dừng, phân vùng/Flash/PSRAM đúng và không có OTA khác");
+  auto_ota_manual_progress(0);
+  const bool vehicle_stopped=true;
+  struct VehicleUpdateGuard { bool reboot_pending=false; ~VehicleUpdateGuard(){ if(!reboot_pending){auto_ota_manual_progress(-1);vehicle_end_ota();} } } update_guard;
   xSemaphoreTake(state_mutex, portMAX_DELAY);
   bool moving = !vehicle_stopped || robot.motor.left || robot.motor.right;
   for (const auto& w:lab.wheels) moving = moving || w.pwm;
@@ -136,6 +140,7 @@ esp_err_t ota_upload(httpd_req_t *r) {
     mbedtls_sha256_update(&hash, (unsigned char *)buffer, n);
     error = esp_ota_write(handle, buffer, n);
     total += n;
+    auto_ota_manual_progress(int(total*100/r->content_len));
   }
   mbedtls_sha256_finish(&hash, digest);
   mbedtls_sha256_free(&hash);
@@ -153,6 +158,7 @@ esp_err_t ota_upload(httpd_req_t *r) {
     return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST,
                                "Ảnh firmware bị từ chối");
   log_event("OTA chữ ký/SHA256 hợp lệ; chuẩn bị khởi động lại");
+  auto_ota_manual_progress(100);
   update_guard.reboot_pending=true; // Keep outputs locked until reset, including the restart delay.
   httpd_resp_sendstr(r, "OTA thành công; khởi động lại sau 2 giây");
   esp_timer_handle_t timer;

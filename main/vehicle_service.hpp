@@ -9,3 +9,6 @@ cJSON *vehicle_status();
 void vehicle_stop_all(const char *reason);
 bool vehicle_begin_ota();
 void vehicle_end_ota();
+
+bool vehicle_acquire_safe_ota();
+bool vehicle_health();

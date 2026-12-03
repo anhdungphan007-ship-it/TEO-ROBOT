@@ -3,7 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.4.0-test.1 after hardware-profile software checks
+        description: Publish v0.4.0-test.2 after hardware-profile software checks
+        type: boolean
+        default: true
+      deploy_ota:
+        description: Signed permission to deploy this Testing release via Auto OTA
         type: boolean
         default: true
 permissions:
@@ -36,6 +40,8 @@ jobs:
           test "$(git -C vendor/esp-protocols rev-parse HEAD)" = a25818b0f74e904882a567432b05a6ad7dacaed0
           cp -r vendor/esp-protocols/components/esp_websocket_client components/esp_websocket_client
           rm components/esp_websocket_client/idf_component.yml
+          cp -r vendor/esp-protocols/components/mdns components/mdns
+          rm components/mdns/idf_component.yml
           python scripts/prepare_hardware_deps.py
       - name: Software safety and Dashboard checks
         shell: bash
@@ -48,6 +54,12 @@ jobs:
           /tmp/vehicle_test
           g++ -std=c++17 -Wall -Wextra -Werror -I components/vehicle/include components/vehicle/vehicle.cpp tests/differential_test.cpp -o /tmp/differential_test
           /tmp/differential_test
+          g++ -std=c++17 -Wall -Wextra -Werror -I components/vehicle/include components/vehicle/vehicle.cpp tests/startup_test.cpp -o /tmp/startup_test
+          /tmp/startup_test
+          g++ -std=c++17 -Wall -Wextra -Werror -I main tests/ota_policy_test.cpp -o /tmp/ota_policy_test
+          /tmp/ota_policy_test
+          g++ -std=c++17 -Wall -Wextra -Werror -I main tests/audio_pcm_test.cpp -o /tmp/audio_pcm_test
+          /tmp/audio_pcm_test
           python scripts/check.py
           python tests/hardware_contract_test.py
       - name: Build ESP32-S3 N16R8 hardware test
@@ -61,10 +73,11 @@ jobs:
         shell: bash
         env:
           TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
+          TEO_OTA_DEPLOY: ${{ inputs.deploy_ota }}
         run: |
           . "$IDF_PATH/export.sh"
           python scripts/package.py
-          python scripts/verify_v040.py
+          python scripts/verify_v042.py
           cp firmware-size.txt dist/
       - name: Publish hardware test prerelease
         if: inputs.publish

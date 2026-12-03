@@ -4,8 +4,8 @@ root=pathlib.Path(__file__).resolve().parents[1];base='https://api.github.com/re
 def request(url,data=None,method=None,kind='application/json'):
  with urllib.request.urlopen(urllib.request.Request(url,data=data,method=method,headers={**headers,'Content-Type':kind}),timeout=120)as r:
   raw=r.read();return json.loads(raw)if raw else None
-marker='<!-- TEO-V040-TEST1 -->';tag='v0.4.0-test.1'
-body=marker+'\n'+(root/'docs/V040.md').read_text()
+marker='<!-- TEO-V040-TEST2 -->';tag='v0.4.0-test.2'
+body=marker+'\n'+(root/'docs/V042.md').read_text()
 # Paginate; never replace any published release or unrelated draft.
 releases=[]
 for page in range(1,21):
@@ -13,7 +13,7 @@ for page in range(1,21):
  if len(batch)<100:break
 else:raise RuntimeError('Too many release pages; no mutation')
 existing=next((r for r in releases if r['tag_name']==tag),None)
-info=dict(tag_name=tag,target_commitish=os.environ['GITHUB_SHA'],name='TÈO v0.4.0-test.1 — 4WD, TFT ST7735, INMP441 & Xiaozhi ASR',prerelease=True,draft=True,body=body)
+info=dict(tag_name=tag,target_commitish=os.environ['GITHUB_SHA'],name='TÈO v0.4.0-test.2 — TFT/MIC fixes, Wi-Fi, Xiaozhi provisioning & signed Auto OTA',prerelease=True,draft=True,body=body)
 if existing:
  assert existing['draft']and marker in(existing.get('body')or'')and existing['author']['login']=='github-actions[bot]','Do not overwrite old/active releases'
  for a in existing['assets']:request(a['url'],method='DELETE')

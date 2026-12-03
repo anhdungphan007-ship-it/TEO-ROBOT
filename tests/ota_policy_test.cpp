@@ -1,0 +1,3 @@
+#include "ota_policy.hpp"
+#include <cassert>
+int main(){using namespace teo_ota;assert(newer("0.4.0-test.10","0.4.0-test.2"));assert(newer("0.4.0","0.4.0-test.99"));assert(!newer("0.4.0-test.2","0.4.0-test.2"));assert(!newer("0.4.0-test.1","0.4.0-test.2"));assert(newer("v0.4.1-test.1","0.4.0"));assert(!parse("0.4.0-test.01").valid);assert(!parse("0.4").valid);assert(!parse("0.4.0.2").valid);assert(!parse("0.4.9999999999999").valid);assert(!newer("junk","0.4.0"));assert(!https("http://github.com/x"));assert(!https("https://user@host/x"));assert(https("https://github.com/org/repo/releases/download/v1/app.bin"));}
