@@ -228,7 +228,7 @@ static esp_err_t route(httpd_req_t *r) {
 void web_start() {
   httpd_config_t c = HTTPD_DEFAULT_CONFIG();
   c.stack_size = 12288;
-  c.max_uri_handlers = 28;
+  c.max_uri_handlers = 36;
   c.recv_wait_timeout = 10;
   c.lru_purge_enable = true;
   httpd_handle_t server = nullptr;
@@ -258,6 +258,7 @@ void web_start() {
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &u));
   vehicle_register(server);
   hardware_register(server);
+  network_register(server);
   log_event("Web Dashboard sẵn sàng");
 }
 
