@@ -1,3 +1,12 @@
+# Phạm vi v0.4.0-test.2 — yêu cầu bắt buộc mới
+- Branch feature/v0.4.0-test.2-fix; kế thừa test.1, chỉ Ubuntu GitHub-hosted. Chủ động sửa/build đến thành công; gộp trước build, không đọc/in log toàn bộ.
+- Không đổi GPIO hiện tại hoặc khởi tạo phụ kiện chưa lắp. Ưu tiên TFT non-DMA transfer limit, mic real capture/WAV, Wi-Fi, safe motor, signed AutoOTA.
+- AutoOTA kiểm tra sau boot và 30 phút, default install OFF, Stable/Testing, full authorization manifest signed incl URL/deploy/compat. Preserve old RSA/NVS/partition; application slot only, no bootloader/partition writes. No PAT in firmware.
+- Chưa có đo nguồn: chỉ cài khi dừng/khóa và người dùng xác nhận nguồn/UPS. Hiển thị đúng là xác nhận, không phải measurement.
+- Source repo Private: không tự công khai mã/BIN hoặc đổi visibility; cần chủ repo cho phép mirror hoặc relay có credentials server. Không giả báo đã vận hành nếu private distribution chưa được cấp quyền.
+- Giữ Android/Xiaozhi account; provisioning chỉ theo nút, TLS valid, không tự tải/nạp firmware upstream. Loa/wakeword chưa có model/phần cứng thì báo chưa triển khai.
+- Build tests khác hardware tests; bản test.2 có imageversion0.4.0.2 để test.1 manualOTA nhận, release SemVer0.4.0-test.2 dùng AutoOTA. Không ghi đè release cũ.
+
 # Phạm vi v0.4.0-test.1 — yêu cầu người dùng 03/12/2026
 - Ubuntu GitHub-hosted; nhánh feature/v0.4.0-hardware-test, không ASUS/self-hosted. Yêu cầu mới cho phép sửa đến build thành công; gộp trước build, không tự tăng số lượt vô ích.
 - Sơ đồ vật lý mới thay sơ đồ v3: LEFT GPIO4/5, RIGHT GPIO6/7 (hai motor/bên chung tín hiệu); TFT SCK12 MOSI11 DC10 RESET9 CS14; mic WS15 SD16 BCLK17 LEFT. Không đổi chân này. Không kích hoạt loa/PCM5102, servo, HC-SR04, Funduino.
