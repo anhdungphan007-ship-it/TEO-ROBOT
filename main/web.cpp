@@ -7,6 +7,7 @@
 #include "esp_timer.h"
 #include "teo.hpp"
 #include "vehicle_service.hpp"
+#include "hardware_test.hpp"
 #include <cmath>
 #include <cstring>
 #include <ctime>
@@ -60,7 +61,7 @@ static bool number(cJSON *o, const char *key, int min, int max, int &out) {
   return true;
 }
 static esp_err_t route(httpd_req_t *r) {
-  if (!strcmp(r->uri, "/")) {
+  if (!strcmp(r->uri, "/legacy")) {
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     httpd_resp_set_hdr(
         r, "Content-Security-Policy",
@@ -227,12 +228,12 @@ static esp_err_t route(httpd_req_t *r) {
 void web_start() {
   httpd_config_t c = HTTPD_DEFAULT_CONFIG();
   c.stack_size = 12288;
-  c.max_uri_handlers = 20;
+  c.max_uri_handlers = 28;
   c.recv_wait_timeout = 10;
   c.lru_purge_enable = true;
   httpd_handle_t server = nullptr;
   ESP_ERROR_CHECK(httpd_start(&server, &c));
-  const char *gets[] = {"/", "/api/status", "/api/logs", "/api/schedules",
+  const char *gets[] = {"/legacy", "/api/status", "/api/logs", "/api/schedules",
                         "/api/map"};
   for (auto path : gets) {
     httpd_uri_t u{};
@@ -256,6 +257,7 @@ void web_start() {
   u.handler = ota_upload;
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &u));
   vehicle_register(server);
+  hardware_register(server);
   log_event("Web Dashboard sẵn sàng");
 }
 

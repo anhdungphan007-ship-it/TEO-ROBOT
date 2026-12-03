@@ -10,6 +10,7 @@
 #include "settings.h"
 #include "teo.hpp"
 #include "vehicle_service.hpp"
+#include "hardware_test.hpp"
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -88,6 +89,7 @@ static void* json_alloc(size_t n) {
   return p ? p : heap_caps_malloc(n,MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 extern "C" void app_main() {
+  vehicle_safe_boot();
   cJSON_Hooks hooks{json_alloc,heap_caps_free};
   cJSON_InitHooks(&hooks);
   state_mutex = xSemaphoreCreateMutex();
@@ -136,10 +138,11 @@ extern "C" void app_main() {
     }
   }
   cJSON_Delete(schedules);
-  log_event("TÈO 0.3.1: adapter hai motor GPIO1/2/10/42, khóa sau boot; đèn chờ xác nhận");
+  log_event("TÈO 0.4.0-test.1: 4WD GPIO4/5/6/7; TFT12/11/10/9/14; I2S15/16/17");
   lab_load();
   network_start();
   vehicle_start();
+  hardware_start();
   web_start();
   esp_task_wdt_add(nullptr);
   bool accepted = false;

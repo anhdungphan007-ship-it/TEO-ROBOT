@@ -66,7 +66,7 @@ esp_err_t ota_upload(httpd_req_t *r) {
   std::string board, version, sha, sig;
   if (!header(r, "X-Board", board, 40) || board != "esp32s3-n16r8" ||
       !header(r, "X-Version", version, 31) || version.empty() ||
-      version.find_first_not_of("0123456789.") != std::string::npos ||
+      version.find_first_not_of("0123456789.-abcdefghijklmnopqrstuvwxyz") != std::string::npos ||
       !header(r, "X-SHA256", sha, 64) || !header(r, "X-Signature", sig, 512))
     return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST,
                                "Thiếu manifest hoặc sai loại board");

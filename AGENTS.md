@@ -1,3 +1,10 @@
+# Phạm vi v0.4.0-test.1 — yêu cầu người dùng 03/12/2026
+- Ubuntu GitHub-hosted; nhánh feature/v0.4.0-hardware-test, không ASUS/self-hosted. Yêu cầu mới cho phép sửa đến build thành công; gộp trước build, không tự tăng số lượt vô ích.
+- Sơ đồ vật lý mới thay sơ đồ v3: LEFT GPIO4/5, RIGHT GPIO6/7 (hai motor/bên chung tín hiệu); TFT SCK12 MOSI11 DC10 RESET9 CS14; mic WS15 SD16 BCLK17 LEFT. Không đổi chân này. Không kích hoạt loa/PCM5102, servo, HC-SR04, Funduino.
+- PWM thủ công 0–100%, boot disarmed, STOP/loss/lease/ramp/dead time còn hiệu lực. Không tự hành hoặc tự arm bởi AI. Cấu hình motor v4 tách khỏi v3, đèn GPIO4/5 cũ bị khóa.
+- Giữ NVS/OTA partition layout và khóa ký. Release tag v0.4.0-test.1, app/manifest numeric0.4.0 để old OTA validator nhận. Không erase NVS tự động. Không giả lập microphone/ASR hoặc tuyên bố kiểm thử phần cứng từ CI.
+- Giữ app Tiểu Trí cũ; phép thử I2S->Opus->WSS chỉ thủ công, nhận STT/text thật, loa tắt. NVS account cũ không bị ghi đè.
+
 # Phạm vi v0.3.1 — yêu cầu đầy đủ của người dùng
 - GitHub-hosted Ubuntu, workflow_dispatch; không ASUS/self-hosted, không yêu cầu cài phần mềm trên laptop. Gộp firmware và Android trước build; tối đa hai lượt pipeline.
 - Giữ GPIO1/2 sau, GPIO10/42 trước, phân vùng/NVS, khóa OTA và khóa ký APK. Motor đã được người dùng xác nhận chạy qua app. Không tự arm; mặc định voice200ms, rear≤3s, front voice≤200ms. Giữ STOP/ramp/dead time/heartbeat và khóa đèn chưa xác nhận.

@@ -19,10 +19,8 @@ SemaphoreHandle_t mutex;
 bool motor_initialized = false, light_initialized = false;
 std::atomic<bool> safety_ready{false};
 int light_pins[2] = {-1, -1};
-constexpr int motor_pins[4] = {1, 2, 10, 42};
-static_assert(motor_pins[0] == 1 && motor_pins[1] == 2 &&
-              motor_pins[2] == 10 && motor_pins[3] == 42,
-              "Confirmed wiring: IN1=1 IN2=2 IN3=10 IN4=42");
+constexpr int motor_pins[4] = {4,5,6,7};
+static_assert(motor_pins[0]==4 && motor_pins[1]==5 && motor_pins[2]==6 && motor_pins[3]==7, "v4 fixed left/right wiring");
 int applied_percent[6] = {-1, -1, -1, -1, -1, -1};
 int peak_percent[4] = {0, 0, 0, 0}, peak_duty[4] = {0, 0, 0, 0};
 esp_err_t last_pwm_error = ESP_OK;
@@ -293,10 +291,11 @@ bool action(cJSON *o, bool voice, std::string &message) {
       message = "Khởi tạo PWM thất bại; motor khóa";
       return false;
     }
-    message = "Đã mở motor; vẫn dừng, giới hạn 50%";
+    message = "Đã mở motor; vẫn dừng, PWM 0–100%; bắt đầu thử ở 20%";
     return true;
   }
   if (a == "arm_lights") {
+    message="Đèn chưa lắp; GPIO4/5 đã dành cho motor trái";return false;
     if (!safety_ready) {
       message = "Task an toàn chưa sẵn sàng";
       return false;
@@ -330,8 +329,8 @@ bool action(cJSON *o, bool voice, std::string &message) {
     }
     auto c = car.config;
     int rear, front, pulse, l0, l1;
-    if (!integer(o, "rear_speed", 0, 50, rear) ||
-        !integer(o, "front_speed", 0, 50, front) ||
+    if (!integer(o, "rear_speed", 0, 100, rear) ||
+        !integer(o, "front_speed", 0, 100, front) ||
         !integer(o, "front_ms", 50, 500, pulse) ||
         !integer(o, "light_gpio0", -1, 5, l0) ||
         !integer(o, "light_gpio1", -1, 5, l1)) {
@@ -352,7 +351,7 @@ bool action(cJSON *o, bool voice, std::string &message) {
     if (!pins_free(true, message))
       return false;
     char *text = cJSON_PrintUnformatted(o);
-    bool saved = text && save_data("vehicle_v3", text);
+    bool saved = text && save_data("vehicle_v4", text);
     cJSON_free(text);
     message = saved ? "Đã lưu cấu hình; cần xác nhận lại trước khi mở đầu ra"
                     : "Không lưu được NVS; đầu ra khóa";
@@ -366,18 +365,23 @@ bool action(cJSON *o, bool voice, std::string &message) {
     int axis, direction, percent, duration;
     if (sequence < 1 || !integer(o, "motor", 0, 1, axis) ||
         !integer(o, "direction", -1, 1, direction) || direction == 0 ||
-        !integer(o, "pwm", 10, 50, percent) ||
+        !integer(o, "pwm", 0, 100, percent) ||
         !integer(o, "duration_ms", 100, 400, duration)) {
       message = "Thông số kiểm thử không hợp lệ";
       return false;
     }
     bool ok = car.test_motor(source, session, sequence, axis, direction,
                              percent, duration, now_ms(), message);
-    if (ok) message = "Đã nhận test motor " + std::string(axis == 0 ? "sau" : "trước") +
+    if (ok) message = "Đã nhận test motor " + std::string(axis == 0 ? "trái" : "phải") +
       "; PWM mục tiêu " + std::to_string(percent) + "%, tối đa " +
-      std::to_string(axis == 1 ? std::min(duration, car.config.front_ms) : duration) +
+      std::to_string(duration) +
       " ms; cần quan sát/đo điện thực tế";
     return ok;
+  }
+  if (a == "sides" && !voice) {
+    int left,right,duration;
+    if(sequence<1 || !integer(o,"left",-1,1,left) || !integer(o,"right",-1,1,right) || !integer(o,"duration_ms",1,3000,duration)) {message="Thông số bên trái/phải không hợp lệ";return false;}
+    return car.drive(source,session,sequence,left,right,duration,now_ms(),message);
   }
   if (a == "drive") {
     int rd, fd, duration;
@@ -387,7 +391,9 @@ bool action(cJSON *o, bool voice, std::string &message) {
       message = "Hướng/thời lượng/sequence không hợp lệ";
       return false;
     }
-    bool ok = car.drive(source, session, sequence, rd, fd, duration, now_ms(),
+    // Compatibility API rear=translation, front=turn; new physical sides.
+    int left=std::clamp(rd+fd,-1,1), right=std::clamp(rd-fd,-1,1);
+    bool ok = car.drive(source, session, sequence, left, right, duration, now_ms(),
                         message);
     if (ok)
       message = "Đã nhận lệnh có giới hạn; không có phản hồi góc/khoảng cách";
@@ -558,7 +564,7 @@ void task(void *) {
 cJSON *vehicle_status() {
   Lock lock;
   auto *o = cJSON_CreateObject();
-  cJSON_AddStringToObject(o, "version", "0.3.1");
+  cJSON_AddStringToObject(o, "version", "0.4.0-test.1");
   cJSON_AddBoolToObject(o, "motor_initialized", motor_initialized);
   cJSON_AddBoolToObject(o, "safety_ready", safety_ready.load());
   cJSON_AddStringToObject(o, "last_pwm_error", esp_err_to_name(last_pwm_error));
@@ -587,12 +593,14 @@ cJSON *vehicle_status() {
     cJSON_AddNumberToObject(pin, "sample_level",
       motor_initialized ? gpio_get_level(static_cast<gpio_num_t>(motor_pins[i])) : -1);
   }
-  cJSON_AddStringToObject(o, "drive_model", "rear_drive_front_rotate");
+  cJSON_AddStringToObject(o, "drive_model", "differential_4wd_shared_side");
   cJSON_AddBoolToObject(o, "armed", car.armed);
   cJSON_AddBoolToObject(o, "estop", car.estop);
   cJSON_AddBoolToObject(o, "light_armed", car.light_armed);
   cJSON_AddStringToObject(o, "owner", source_name(car.owner));
   cJSON_AddStringToObject(o, "reason", car.reason.c_str());
+  cJSON_AddNumberToObject(o,"left_pwm",car.output()[0]);
+  cJSON_AddNumberToObject(o,"right_pwm",car.output()[1]);
   cJSON_AddNumberToObject(o, "rear_pwm", car.output()[0]);
   cJSON_AddNumberToObject(o, "front_pwm", car.output()[1]);
   cJSON_AddNumberToObject(o, "light0", car.light_output(now_ms(), 0));
@@ -612,16 +620,20 @@ cJSON *vehicle_status() {
   cJSON_AddStringToObject(o, "xiaozhi", "phone_websocket_mcp_bridge");
   return o;
 }
+void vehicle_safe_boot(){for(int pin:motor_pins){gpio_reset_pin((gpio_num_t)pin);gpio_set_level((gpio_num_t)pin,0);gpio_set_direction((gpio_num_t)pin,GPIO_MODE_OUTPUT);}}
 void vehicle_start() {
   mutex = xSemaphoreCreateMutex();
+  vehicle_safe_boot();
   ESP_LOGI("TEO_VEHICLE",
-           "boot 0.3.1: rear IN1=GPIO1 IN2=GPIO2; front IN3=GPIO10 IN4=GPIO42; outputs DISARMED");
-  auto *saved = cJSON_Parse(load_data("vehicle_v3", "{}").c_str());
+           "boot 0.4.0-test.1: LEFT GPIO4/5; RIGHT GPIO6/7; outputs DISARMED");
+  auto *saved = cJSON_Parse(load_data("vehicle_v4", "{}").c_str());
   auto c = car.config;
+  c.differential=true;
+  c.rear_speed=c.front_speed=20;
   int v;
-  if (integer(saved, "rear_speed", 0, 50, v))
+  if (integer(saved, "rear_speed", 0, 100, v))
     c.rear_speed = v;
-  if (integer(saved, "front_speed", 0, 50, v))
+  if (integer(saved, "front_speed", 0, 100, v))
     c.front_speed = v;
   if (integer(saved, "front_ms", 50, 500, v))
     c.front_ms = v;
@@ -635,6 +647,7 @@ void vehicle_start() {
   if (integer(saved, "light_gpio1", -1, 5, v))
     c.light_gpio[1] = v;
   std::string error;
+  c.light_gpio={-1,-1}; // GPIO4/5 now motors; never restore legacy lights
   car.configure(c, error);
   car.disarm("boot_disarmed");
   cJSON_Delete(saved);
