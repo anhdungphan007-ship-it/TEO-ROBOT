@@ -143,12 +143,12 @@ namespace {
       available.clear();
       candidate_json.clear();
     }
-    for(int page=1;page<=5;page++){
+    for(int page=1;page<=10;page++){
       std::string body;
       int code=0;
       std::string auth=base.empty()?"":"X-TEO-OTA-Key: "+load_data("ota_feed_key")+"\r\n";
-      std::string url=base.empty()?"https://api.github.com/repos/"+repo+"/releases?per_page=20&page="+std::to_string(page):base+"/releases?page="+std::to_string(page);
-      if(!secure_json(url,body,code,131072,"",auth)||code!=200){
+      std::string url=base.empty()?"https://api.github.com/repos/"+repo+"/releases?per_page=10&page="+std::to_string(page):base+"/releases?page="+std::to_string(page);
+      if(!secure_json(url,body,code,262144,"",auth)||code!=200){
         message(code==404||code==401||code==403?"Nguồn Private/chưa cấp quyền hoặc giới hạn API; cần repo phân phối Public hoặc relay HTTPS. Không có PAT trong ESP32":"Không lấy được GitHub Releases; kiểm tra Wi-Fi/Internet/NTP/HTTPS");
         return false;
       }
@@ -192,7 +192,7 @@ namespace {
         state="Có bản mới đã ký và cho phép triển khai: "+best;
         return true;
       }
-      if(count<20)break;
+      if(count<10)break;
     }
     message("Không có bản mới hợp lệ trên kênh đã chọn");
     return false;
