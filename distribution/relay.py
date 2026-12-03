@@ -42,8 +42,8 @@ class Handler(BaseHTTPRequestHandler):
   if not any(hmac.compare_digest(capability,k)for k in DEVICE_KEYS):self.send_error(401);return
   try:
    if self.path.startswith('/releases?page='):
-    page=int(self.path.split('=',1)[1]);assert 1<=page<=5
-    with get('/releases?per_page=20&page='+str(page))as r:rows=json.load(r)
+    page=int(self.path.split('=',1)[1]);assert 1<=page<=10
+    with get('/releases?per_page=10&page='+str(page))as r:rows=json.load(r)
     output=[]
     for row in rows:
      if row['draft']:continue
