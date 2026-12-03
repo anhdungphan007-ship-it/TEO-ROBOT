@@ -3,6 +3,7 @@
 namespace teo {
 void Axis::stop() {
   target = actual = 0;
+  pulse_start=-1;
   zero_since = -1;
 }
 void Axis::tick(int64_t now) {
@@ -15,6 +16,7 @@ void Axis::tick(int64_t now) {
         zero_since = now;
       if (now - zero_since >= 150) {
         last_sign = sign;
+        pulse_start=-1;
         zero_since = -1;
         desired = target;
       }
@@ -23,12 +25,15 @@ void Axis::tick(int64_t now) {
     last_sign = sign;
     zero_since = -1;
   }
+  if(desired&&pulse_start<0)pulse_start=now;
+  if(desired&&now-pulse_start<startup_ms&&std::abs(desired)<startup_pwm)desired=(desired>0?1:-1)*startup_pwm;
   if (actual < desired)
-    actual = std::min(actual + 5, desired);
+    actual = std::min(actual + ramp_step, desired);
   else if (actual > desired)
-    actual = std::max(actual - 5, desired);
+    actual = std::max(actual - ramp_step, desired);
 }
 bool Vehicle::configure(const VehicleConfig &c, std::string &error) {
+  if(c.startup_pwm<0||c.startup_pwm>100||c.startup_ms<0||c.startup_ms>300||c.ramp_step<1||c.ramp_step>10){error="PWM khởi động 0–100%, xung0–300ms, ramp1–10%";return false;}
   if (c.rear_speed < 0 || c.rear_speed > (c.differential ? 100 : 50) || c.front_speed < 0 ||
       c.front_speed > (c.differential ? 100 : 50) || c.front_ms < 50 || c.front_ms > 500) {
     error = "Tốc độ 0–50%; xung trước 50–500 ms";
@@ -45,6 +50,7 @@ bool Vehicle::configure(const VehicleConfig &c, std::string &error) {
   }
   disarm("configuration_changed");
   config = c;
+  for(auto*a:{&rear,&front}){a->startup_pwm=c.startup_pwm;a->startup_ms=c.startup_ms;a->ramp_step=c.ramp_step;}
   return true;
 }
 bool Vehicle::arm(bool wiring, bool wheels, bool pins_ok, std::string &error) {
