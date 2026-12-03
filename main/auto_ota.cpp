@@ -167,7 +167,7 @@ namespace {
         if((ch=="stable"&&testing)||(ch=="testing"&&!testing))continue;
         std::string tag=value(r,"tag_name");
         if(tag.size()&&tag[0]=='v')tag.erase(0,1);
-        if(tag==block||!teo_ota::newer(tag,teo_ota::release)||(best.size()&&!teo_ota::newer(tag,best)))continue;
+        if((!block.empty()&&!teo_ota::newer(tag,block))||!teo_ota::newer(tag,teo_ota::release)||(best.size()&&!teo_ota::newer(tag,best)))continue;
         auto*assets=cJSON_GetObjectItem(r,"assets");
         cJSON*asset;
         std::string url_manifest;
@@ -392,8 +392,8 @@ void auto_ota_start(){
   blocked=load_data("ota_blocked");
   auto pending=load_data("ota_pending");
   if(!pending.empty()&&pending!=teo_ota::release){
-    blocked=pending;
-    save_data("ota_blocked",pending);
+    if(blocked.empty()||teo_ota::newer(pending,blocked))blocked=pending;
+    save_data("ota_blocked",blocked);
     save_data("ota_pending","");
   }
   if(xTaskCreate(task,"auto_ota",12288,nullptr,2,nullptr)!=pdPASS)message("Không tạo được task Auto OTA");
