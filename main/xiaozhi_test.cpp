@@ -27,10 +27,10 @@ void event(void*,esp_event_base_t,int32_t id,void*data){
  if(id!=WEBSOCKET_EVENT_DATA)return;
  auto*d=static_cast<esp_websocket_event_data_t*>(data);
  if(d->op_code!=1&&d->op_code!=0)return; // no speaker; discard binary TTS, no DAC initialization
- if(d->payload_offset==0)incoming.clear();
+ if(d->op_code==1&&d->payload_offset==0)incoming.clear();
  if(d->payload_len>8192||d->data_len<0||incoming.size()+d->data_len>8192){incoming.clear();return;}
  incoming.append(d->data_ptr,d->data_len);
- if(d->payload_offset+d->data_len<d->payload_len)return;
+ if(d->payload_offset+d->data_len<d->payload_len||!d->fin)return;
  auto*o=cJSON_ParseWithLength(incoming.data(),incoming.size());std::string type=value(o,"type");
  {Lock l;received++;if(type=="hello"){session=value(o,"session_id");hello=!session.empty();}
   else if(type=="stt"){stt=value(o,"text").substr(0,1000);state="Máy chủ đã trả STT thực";}
@@ -48,7 +48,7 @@ void worker(void*){
  if(client.empty())client="teo-hardware-test";
  if(url.rfind("wss://",0)!=0||url.find_first_of("?#@\r\n")!=std::string::npos||!safe(token,512)||!safe(device,80)||!safe(client,80)){message("Endpoint/header không hợp lệ");heap_caps_free(audio);audio=nullptr;busy=false;vTaskDelete(nullptr);return;}
  std::string headers="Protocol-Version: 1\r\nDevice-Id: "+device+"\r\nClient-Id: "+client+"\r\n";
- if(!token.empty())headers+="Authorization: "+(token.find(' ')==std::string::npos?"Bearer ":"")+token+"\r\n";
+ if(!token.empty())headers+=std::string("Authorization: ")+(token.find(' ')==std::string::npos?"Bearer ":"")+token+"\r\n";
  connected=false;hello=false;incoming.clear();
  esp_websocket_client_config_t config{};config.uri=url.c_str();config.headers=headers.c_str();config.crt_bundle_attach=esp_crt_bundle_attach;config.disable_auto_reconnect=true;config.network_timeout_ms=5000;config.task_stack=6144;config.buffer_size=2048;
  ws=esp_websocket_client_init(&config);
@@ -82,5 +82,5 @@ void worker(void*){
 }
 void xiaozhi_test_init(){mutex=xSemaphoreCreateMutex();}
 cJSON*xiaozhi_test_status(){Lock l;auto*o=cJSON_CreateObject();cJSON_AddBoolToObject(o,"busy",busy);cJSON_AddBoolToObject(o,"connected",connected);cJSON_AddBoolToObject(o,"hello",hello);cJSON_AddStringToObject(o,"state",state.c_str());cJSON_AddStringToObject(o,"stt",stt.c_str());cJSON_AddStringToObject(o,"answer",answer.c_str());cJSON_AddNumberToObject(o,"sent_frames",sent);cJSON_AddNumberToObject(o,"received_messages",received);Settings saved("teo_ai_test"),legacy("websocket");cJSON_AddBoolToObject(o,"configured",!saved.GetString("url",legacy.GetString("url")).empty());return o;}
-bool xiaozhi_test_config(cJSON*o,std::string&msg){if(busy){msg="AI đang chạy; chờ kết thúc";return false;}std::string url=value(o,"url"),token=value(o,"token"),device=value(o,"device"),client=value(o,"client");if(url.rfind("wss://",0)!=0||url.find_first_of("?#@")!=std::string::npos||!safe(url,512)||!safe(token,512)||!safe(device,80)||!safe(client,80)){msg="Cần endpoint wss://; không chấp nhận CR/LF hoặc userinfo";return false;}Settings s("teo_ai_test",true);s.SetString("url",url);if(!token.empty())s.SetString("token",token);if(!device.empty())s.SetString("device",device);if(!client.empty())s.SetString("client",client);msg="Đã lưu cấu hình thử riêng; không xóa tài khoản/device của app hoặc namespace Xiaozhi cũ";return true;}
+bool xiaozhi_test_config(cJSON*o,std::string&msg){if(busy){msg="AI đang chạy; chờ kết thúc";return false;}std::string url=value(o,"url"),token=value(o,"token"),device=value(o,"device"),client=value(o,"client");if(url.rfind("wss://",0)!=0||url.find_first_of("?#@")!=std::string::npos||!safe(url,512)||!safe(token,512)||!safe(device,80)||!safe(client,80)){msg="Cần endpoint wss://; không chấp nhận CR/LF hoặc userinfo";return false;}nvs_handle_t h=0;esp_err_t e=nvs_open("teo_ai_test",NVS_READWRITE,&h);if(e!=ESP_OK){msg="Không mở được NVS cấu hình AI";return false;}e=nvs_set_str(h,"url",url.c_str());if(e==ESP_OK&&!token.empty())e=nvs_set_str(h,"token",token.c_str());if(e==ESP_OK&&!device.empty())e=nvs_set_str(h,"device",device.c_str());if(e==ESP_OK&&!client.empty())e=nvs_set_str(h,"client",client.c_str());if(e==ESP_OK)e=nvs_commit(h);nvs_close(h);if(e!=ESP_OK){msg="Lưu NVS AI thất bại";return false;}msg="Đã lưu cấu hình thử riêng; không xóa tài khoản/device của app hoặc namespace Xiaozhi cũ";return true;}
 bool xiaozhi_test_run(const int16_t*pcm,int n,std::string&msg){if(busy.exchange(true)){msg="AI đang thử";return false;}Settings saved("teo_ai_test"),legacy("websocket");auto url=saved.GetString("url",legacy.GetString("url"));if(url.rfind("wss://",0)!=0||n<16000){busy=false;msg="Cần cấu hình WSS và ghi WAV ít nhất 1 giây trước";return false;}audio=(int16_t*)heap_caps_malloc(n*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);if(!audio){busy=false;msg="Thiếu PSRAM";return false;}memcpy(audio,pcm,n*2);audio_count=n;{Lock l;stt.clear();answer.clear();sent=received=0;state="Đang kết nối Xiaozhi WSS";}if(xTaskCreate(worker,"xiaozhi_test",32768,nullptr,3,nullptr)!=pdPASS){heap_caps_free(audio);audio=nullptr;busy=false;msg="Không tạo được task AI";return false;}msg="Đã bắt đầu thử bản ghi INMP441; chờ kết quả máy chủ";return true;}
