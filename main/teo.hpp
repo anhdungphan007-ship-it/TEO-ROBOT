@@ -29,3 +29,7 @@ extern teo::Lab lab;
 void lab_load();
 cJSON* lab_state();
 bool lab_request(cJSON*,std::string&);
+
+bool network_sta_connected();
+void network_note_https(bool ok);
+void network_register(httpd_handle_t);
