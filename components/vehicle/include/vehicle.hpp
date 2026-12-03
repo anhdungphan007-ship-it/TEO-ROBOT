@@ -6,6 +6,7 @@
 namespace teo {
 enum class ControlSource { None, Phone, Voice };
 struct VehicleConfig {
+  int startup_pwm=0,startup_ms=150,ramp_step=5;
   bool differential = false; // v4 fixed wiring; rear/front internally mean left/right
   int rear_speed = 30, front_speed = 30, front_ms = 200;
   bool invert_rear = false, invert_front = false, combined_calibrated = false;
@@ -14,6 +15,8 @@ struct VehicleConfig {
 };
 struct Axis {
   int target = 0, actual = 0;
+  int startup_pwm=0,startup_ms=150,ramp_step=5;
+  int64_t pulse_start=-1;
   int64_t zero_since = -1;
   int last_sign = 0;
   void stop();
