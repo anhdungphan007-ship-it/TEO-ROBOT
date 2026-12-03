@@ -11,6 +11,8 @@
 #include "teo.hpp"
 #include "vehicle_service.hpp"
 #include "hardware_test.hpp"
+#include "auto_ota.hpp"
+#include "esp_flash.h"
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -138,10 +140,11 @@ extern "C" void app_main() {
     }
   }
   cJSON_Delete(schedules);
-  log_event("TÈO 0.4.0-test.1: 4WD GPIO4/5/6/7; TFT12/11/10/9/14; I2S15/16/17");
+  log_event("TÈO 0.4.0-test.2: 4WD GPIO4/5/6/7; TFT12/11/10/9/14; I2S15/16/17");
   lab_load();
   network_start();
   vehicle_start();
+  auto_ota_start();
   hardware_start();
   web_start();
   esp_task_wdt_add(nullptr);
@@ -166,15 +169,17 @@ extern "C" void app_main() {
     // Confirm only after core services and storage pass 60 seconds; Internet
     // and peripherals are not prerequisites.
     if (!accepted && esp_timer_get_time() > 60000000 && storage_ok &&
-        main_nvs == ESP_OK) {
+        main_nvs == ESP_OK && auto_ota_layout_ok() && vehicle_health()) {
       esp_ota_img_states_t s;
       const auto *p = esp_ota_get_running_partition();
+      bool valid=true;
       if (esp_ota_get_state_partition(p, &s) == ESP_OK &&
           s == ESP_OTA_IMG_PENDING_VERIFY)
-        esp_ota_mark_app_valid_cancel_rollback();
-      accepted = true;
+        valid=esp_ota_mark_app_valid_cancel_rollback()==ESP_OK;
+      if(valid){auto_ota_boot_valid();accepted = true;}
       log_event("Hoàn tất kiểm tra dịch vụ nền 60 giây");
     }
+    if(!accepted&&esp_timer_get_time()>90000000){esp_ota_img_states_t s;if(esp_ota_get_state_partition(esp_ota_get_running_partition(),&s)==ESP_OK&&s==ESP_OTA_IMG_PENDING_VERIFY){vehicle_stop_all("boot_health_failed");log_event("Core self-test failed; request rollback");esp_ota_mark_app_invalid_rollback_and_reboot();}}
     vTaskDelay(pdMS_TO_TICKS(50));
   }
 }
