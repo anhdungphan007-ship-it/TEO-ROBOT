@@ -38,7 +38,8 @@ namespace {
       c.crt_bundle_attach=esp_crt_bundle_attach;
       c.timeout_ms=10000;
       c.disable_auto_redirect=true;
-      c.buffer_size=2048;
+      c.buffer_size=4096;
+      c.buffer_size_tx=8192;
       c.user_agent="TEO-ROBOT/0.4.0-test.2";
       auto*t=new Connection;
       c.user_data=t;
