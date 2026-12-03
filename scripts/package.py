@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as tmp:
  p=pathlib.Path(tmp)/'payload';p.write_bytes(payload);sig=subprocess.check_output(['openssl','dgst','-sha256','-sign',str(key),str(p)]);assert len(sig)==256
  m['signature']=sig.hex()
 (out/'manifest.json').write_text(json.dumps(m,ensure_ascii=False,indent=2))
-for src,name in [(root/'partitions.csv','partitions.csv'),(root/'docs/V040.md','README.md'),(root/'docs/V040.md','RELEASE-NOTES.md'),(root/'vendor/opus/COPYING','OPUS-LICENSE.txt'),(root/'vendor/esp-protocols/LICENSE','ESP-PROTOCOLS-LICENSE.txt')]:shutil.copy(src,out/name)
+for src,name in [(root/'partitions.csv','partitions.csv'),(root/'docs/V040.md','README.md'),(root/'docs/V040.md','RELEASE-NOTES.md'),(root/'vendor/opus/COPYING','OPUS-LICENSE.txt'),(root/'vendor/esp-protocols/components/esp_websocket_client/LICENSE','ESP-PROTOCOLS-LICENSE.txt')]:shutil.copy(src,out/name)
 (out/'FLASH-OFFSETS.json').write_text(json.dumps({'board':'esp32s3-n16r8','preserve_nvs':True,'files':{'bootloader.bin':'0x0','partition-table.bin':'0x8000','ota_data_initial.bin':'0xF000',stem+'-ota.bin':'0x20000'},'merged':{stem+'-merged.bin':'0x0'},'warning':'merged overwrites NVS gaps; OTA is preferred; see Vietnamese README'},indent=2))
 report=f'''Release v0.4.0-test.1; image/manifest0.4.0 for old numeric OTA validator
 Application {size} / 6291456 bytes
