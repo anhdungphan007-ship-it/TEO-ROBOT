@@ -1,0 +1,165 @@
+#include "hardware_test.hpp"
+#include "teo.hpp"
+#include "xiaozhi_test.hpp"
+#include "vehicle_service.hpp"
+#include <atomic>
+#include "driver/spi_master.h"
+#include "driver/gpio.h"
+#include "driver/i2s_std.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <cstdio>
+#include <string>
+namespace {
+constexpr int screen_pins[]={12,11,10,9,14};
+constexpr int mic_pins[]={15,16,17};
+static_assert(screen_pins[0]==12 && screen_pins[1]==11 && screen_pins[2]==10 && screen_pins[3]==9 && screen_pins[4]==14);
+static_assert(mic_pins[0]==15 && mic_pins[1]==16 && mic_pins[2]==17);
+SemaphoreHandle_t guard;
+spi_device_handle_t panel=nullptr;
+i2s_chan_handle_t rx=nullptr;
+esp_err_t display_error=ESP_ERR_INVALID_STATE, mic_error=ESP_ERR_INVALID_STATE;
+bool panel_ready=false,mic_ready=false,recording=false;
+uint32_t blocks=0,zero_blocks=0,read_errors=0;
+int rms=0,peak=0,record_samples=0;
+std::atomic<int> rotation{0},xoff{0},yoff{0};
+int64_t last_audio=0,last_signal=0;
+int16_t* recording_data=nullptr;
+constexpr int record_capacity=16000*5;
+std::string expression="happy",pattern="face";
+bool dirty=true;
+struct Lock{Lock(){xSemaphoreTake(guard,portMAX_DELAY);}~Lock(){xSemaphoreGive(guard);}};
+bool tx(bool data,const void* bytes,size_t n){
+ if(!panel)return false;
+ gpio_set_level(GPIO_NUM_10,data);
+ spi_transaction_t t{};t.length=n*8;t.tx_buffer=bytes;
+ auto e=spi_device_polling_transmit(panel,&t);
+ if(e!=ESP_OK){Lock l;display_error=e;panel_ready=false;}
+ return e==ESP_OK;
+}
+bool cmd(uint8_t c,const uint8_t* d=nullptr,size_t n=0){return tx(false,&c,1)&&(!n||tx(true,d,n));}
+int width(){return rotation.load()%2?160:128;}int height(){return rotation.load()%2?128:160;}
+bool rectangle(int x,int y,int w,int h,uint16_t color){
+ if(w<=0||h<=0||x<0||y<0||x>=width()||y>=height())return true;
+ w=std::min(w,width()-x);h=std::min(h,height()-y);
+ uint16_t x1=x+xoff,x2=x1+w-1,y1=y+yoff,y2=y1+h-1;
+ uint8_t a[]={uint8_t(x1>>8),uint8_t(x1),uint8_t(x2>>8),uint8_t(x2)};
+ uint8_t b[]={uint8_t(y1>>8),uint8_t(y1),uint8_t(y2>>8),uint8_t(y2)};
+ if(!cmd(0x2a,a,4)||!cmd(0x2b,b,4)||!cmd(0x2c))return false;
+ uint16_t pixels[256];std::fill(std::begin(pixels),std::end(pixels),uint16_t((color>>8)|(color<<8)));
+ for(int count=w*h;count>0;count-=256)if(!tx(true,pixels,std::min(count,256)*2))return false;
+ return true;
+}
+// Tiny bitmap font, only known display labels/IP. UTF-8 responses stay in Dashboard.
+const uint8_t* glyph(char c){
+ static const uint8_t digits[10][5]={{62,81,73,69,62},{0,66,127,64,0},{66,97,81,73,70},{33,65,69,75,49},{24,20,18,127,16},{39,69,69,69,57},{60,74,73,73,48},{1,113,9,5,3},{54,73,73,73,54},{6,73,73,41,30}};
+ static const uint8_t blank[5]={},dot[5]={0,96,96,0,0},colon[5]={0,54,54,0,0},dash[5]={8,8,8,8,8};
+ static const uint8_t letters[26][5]={{126,17,17,17,126},{127,73,73,73,54},{62,65,65,65,34},{127,65,65,34,28},{127,73,73,73,65},{127,9,9,9,1},{62,65,73,73,122},{127,8,8,8,127},{0,65,127,65,0},{32,64,65,63,1},{127,8,20,34,65},{127,64,64,64,64},{127,2,12,2,127},{127,4,8,16,127},{62,65,65,65,62},{127,9,9,9,6},{62,65,81,33,94},{127,9,25,41,70},{70,73,73,73,49},{1,1,127,1,1},{63,64,64,64,63},{31,32,64,32,31},{63,64,56,64,63},{99,20,8,20,99},{7,8,112,8,7},{97,81,73,69,67}};
+ if(c>='0'&&c<='9')return digits[c-'0'];if(c>='a'&&c<='z')c-=32;
+ if(c>='A'&&c<='Z')return letters[c-'A'];return c=='.'?dot:c==':'?colon:c=='-'?dash:blank;
+}
+void text(int x,int y,const std::string& s,uint16_t color,int scale=1){for(char c:s){auto g=glyph(c);for(int a=0;a<5;a++)for(int b=0;b<7;b++)if(g[a]&(1<<b))rectangle(x+a*scale,y+b*scale,scale,scale,color);x+=6*scale;if(x+5*scale>=width())break;}}
+void draw(){
+ std::string face,test;int rot;
+ {Lock l;face=expression;test=pattern;rot=rotation;dirty=false;}
+ uint8_t mad[]={0xc8,0xa8,0x08,0x68};cmd(0x36,&mad[rot],1);
+ if(test!="face"){
+  uint16_t color=test=="red"?0xf800:test=="green"?0x07e0:test=="blue"?0x001f:test=="white"?0xffff:0;
+  rectangle(0,0,width(),height(),color);
+  // White border + corner markers exposes offset/orientation, on black otherwise.
+  uint16_t border=test=="white"?0:0xffff;
+  rectangle(0,0,width(),1,border);rectangle(0,height()-1,width(),1,border);
+  rectangle(0,0,1,height(),border);rectangle(width()-1,0,1,height(),border);
+  text(3,3,"TL",border);text(width()-15,height()-10,"BR",border);return;
+ }
+ rectangle(0,0,width(),height(),0);text(5,5,"TEO",0x07ff,2);
+ int cx=width()/2,cy=height()/2-8;uint16_t c=face=="sad"?0x001f:face=="listening"?0x07e0:0x07ff;
+ if(face=="sleep"){rectangle(cx-38,cy,23,3,c);rectangle(cx+15,cy,23,3,c);}
+ else {rectangle(cx-38,cy-10,20,face=="thinking"?10:22,c);rectangle(cx+18,cy-10,20,22,c);}
+ for(int i=-20;i<=20;i++){int yy=face=="sad"?cy+37-std::abs(i)/3:cy+28+std::abs(20-std::abs(i))/3;rectangle(cx+i,yy,2,3,c);}
+ text(5,height()-37,face,c);
+ auto* n=cJSON_Parse(network_json().c_str());auto* ip=cJSON_GetObjectItem(n,"ip");bool wifi=cJSON_IsTrue(cJSON_GetObjectItem(n,"connected"));
+ text(5,height()-25,wifi?"WIFI ON":"WIFI OFF",0xffff);
+ text(5,height()-15,wifi&&cJSON_IsString(ip)?ip->valuestring:"AP192.168.4.1",0xffff);cJSON_Delete(n);
+}
+void display_task(void*){
+ spi_bus_config_t b{};b.mosi_io_num=11;b.miso_io_num=-1;b.sclk_io_num=12;b.quadwp_io_num=-1;b.quadhd_io_num=-1;b.max_transfer_sz=512;
+ esp_err_t e=spi_bus_initialize(SPI2_HOST,&b,SPI_DMA_DISABLED);
+ if(e==ESP_OK){spi_device_interface_config_t d{};d.clock_speed_hz=10000000;d.mode=0;d.spics_io_num=14;d.queue_size=1;e=spi_bus_add_device(SPI2_HOST,&d,&panel);}
+ gpio_set_direction(GPIO_NUM_10,GPIO_MODE_OUTPUT);gpio_set_direction(GPIO_NUM_9,GPIO_MODE_OUTPUT);
+ gpio_set_level(GPIO_NUM_9,0);vTaskDelay(pdMS_TO_TICKS(30));gpio_set_level(GPIO_NUM_9,1);vTaskDelay(pdMS_TO_TICKS(150));
+ if(e==ESP_OK){
+  bool ok=cmd(0x01);vTaskDelay(pdMS_TO_TICKS(150));ok=cmd(0x11)&&ok;vTaskDelay(pdMS_TO_TICKS(150));
+  const uint8_t fmt=5,fr[]={1,0x2c,0x2d},power[]={0xa2,2,0x84},vcom=0x0e;
+  ok=cmd(0xb1,fr,3)&&ok;ok=cmd(0xb2,fr,3)&&ok;ok=cmd(0xc0,power,3)&&ok;ok=cmd(0xc5,&vcom,1)&&ok;
+  ok=cmd(0x3a,&fmt,1)&&ok;ok=cmd(0x13)&&ok;ok=cmd(0x29)&&ok;vTaskDelay(pdMS_TO_TICKS(100));
+  e=ok?ESP_OK:ESP_FAIL;
+ }
+ {Lock l;display_error=e;panel_ready=e==ESP_OK;}
+ log_event(e==ESP_OK?"TFT: gửi khởi tạo ST7735 RGB565; cần quan sát panel thực":"TFT: lỗi SPI; các dịch vụ khác tiếp tục");
+ int count=0;for(;;){bool render;{Lock l;render=panel_ready&&(dirty||++count>=10);}if(render){draw();count=0;}vTaskDelay(pdMS_TO_TICKS(200));}
+}
+void mic_task(void*){
+ i2s_chan_config_t ch=I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0,I2S_ROLE_MASTER);ch.dma_desc_num=6;ch.dma_frame_num=256;
+ auto e=i2s_new_channel(&ch,nullptr,&rx);
+ if(e==ESP_OK){i2s_std_config_t cfg{};cfg.clk_cfg=I2S_STD_CLK_DEFAULT_CONFIG(16000);cfg.slot_cfg=I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT,I2S_SLOT_MODE_MONO);cfg.slot_cfg.slot_mask=I2S_STD_SLOT_LEFT;
+  cfg.gpio_cfg.mclk=I2S_GPIO_UNUSED;cfg.gpio_cfg.bclk=GPIO_NUM_17;cfg.gpio_cfg.ws=GPIO_NUM_15;cfg.gpio_cfg.dout=I2S_GPIO_UNUSED;cfg.gpio_cfg.din=GPIO_NUM_16;
+  e=i2s_channel_init_std_mode(rx,&cfg);if(e==ESP_OK)e=i2s_channel_enable(rx);
+ }
+ {Lock l;mic_error=e;mic_ready=e==ESP_OK;}
+ if(e!=ESP_OK){log_event("MIC: lỗi I2S RX; không chờ vô hạn");vTaskDelete(nullptr);return;}
+ log_event("MIC: I2S RX 16kHz mono LEFT, 32-bit slots -> PCM16 WAV; không phát loa");
+ int32_t raw[256];double dc=0;
+ for(;;){size_t n=0;e=i2s_channel_read(rx,raw,sizeof(raw),&n,100);int16_t pcm[256];int cnt=n/4,p=0;double sum=0;
+  if(e!=ESP_OK||!cnt){Lock l;read_errors++;mic_error=e;vTaskDelay(pdMS_TO_TICKS(10));continue;}
+  for(int i=0;i<cnt;i++){int v=raw[i]>>16;dc+=0.001*(v-dc);int sample=std::clamp(int(v-dc),-32768,32767);pcm[i]=sample;p=std::max(p,std::abs(sample));sum+=double(sample)*sample;}
+  {Lock l;blocks++;last_audio=esp_timer_get_time()/1000;peak=p;rms=int(std::sqrt(sum/cnt));mic_error=ESP_OK;if(p>16)last_signal=last_audio;if(!p)zero_blocks++;
+   if(recording&&recording_data){int copy=std::min(cnt,record_capacity-record_samples);memcpy(recording_data+record_samples,pcm,copy*2);record_samples+=copy;if(record_samples>=record_capacity)recording=false;}
+  }
+ }
+}
+esp_err_t reply(httpd_req_t* r,cJSON* o){char* p=cJSON_PrintUnformatted(o);httpd_resp_set_type(r,"application/json");httpd_resp_set_hdr(r,"Cache-Control","no-store");auto e=httpd_resp_send(r,p?p:"{}",HTTPD_RESP_USE_STRLEN);cJSON_free(p);cJSON_Delete(o);return e;}
+esp_err_t status(httpd_req_t*r){if(!authorize(r))return ESP_OK;auto*o=cJSON_CreateObject();{Lock l;
+ cJSON_AddBoolToObject(o,"display_initialized",panel_ready);cJSON_AddStringToObject(o,"display_error",esp_err_to_name(display_error));cJSON_AddStringToObject(o,"display_verification","SPI transmit only; visually verify ST7735 controller/color/offset");
+ cJSON_AddStringToObject(o,"expression",expression.c_str());cJSON_AddStringToObject(o,"pattern",pattern.c_str());cJSON_AddNumberToObject(o,"rotation",rotation.load());cJSON_AddNumberToObject(o,"x_offset",xoff.load());cJSON_AddNumberToObject(o,"y_offset",yoff.load());
+ cJSON_AddBoolToObject(o,"mic_initialized",mic_ready);cJSON_AddStringToObject(o,"mic_error",esp_err_to_name(mic_error));cJSON_AddNumberToObject(o,"rms",rms);cJSON_AddNumberToObject(o,"peak",peak);cJSON_AddNumberToObject(o,"blocks",blocks);cJSON_AddNumberToObject(o,"zero_blocks",zero_blocks);cJSON_AddNumberToObject(o,"read_errors",read_errors);
+ auto now=esp_timer_get_time()/1000;bool fresh=last_audio>0&&now-last_audio<1000;bool signal=fresh&&last_signal>0&&now-last_signal<1500;
+ cJSON_AddBoolToObject(o,"data_fresh",fresh);cJSON_AddBoolToObject(o,"signal_detected",signal);cJSON_AddStringToObject(o,"mic_status",!mic_ready?"I2S lỗi":!fresh?"Không nhận dữ liệu I2S":signal?"Có tín hiệu; nghe WAV để xác nhận":"Không có tín hiệu hoặc đang im lặng; kiểm tra dây/kênh trái");
+ cJSON_AddBoolToObject(o,"recording",recording);cJSON_AddNumberToObject(o,"record_samples",record_samples);cJSON_AddNumberToObject(o,"sample_rate",16000);cJSON_AddStringToObject(o,"speaker","disabled_not_installed");
+ cJSON_AddItemToObject(o,"ai",xiaozhi_test_status());}
+ return reply(r,o);
+}
+bool number(cJSON*o,const char*k,int lo,int hi,int&v){auto*n=cJSON_GetObjectItem(o,k);if(!cJSON_IsNumber(n)||n->valuedouble!=n->valueint||n->valueint<lo||n->valueint>hi)return false;v=n->valueint;return true;}
+esp_err_t control(httpd_req_t*r){if(!authorize(r))return ESP_OK;if(r->content_len<2||r->content_len>2048)return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid body");std::string s(r->content_len,'\0');int got=0;while(got<r->content_len){int n=httpd_req_recv(r,s.data()+got,r->content_len-got);if(n<=0)return ESP_FAIL;got+=n;}auto*o=cJSON_ParseWithLength(s.data(),s.size());auto*a=cJSON_GetObjectItem(o,"action");std::string action=cJSON_IsString(a)?a->valuestring:"";bool ok=false;std::string message="Thông số không hợp lệ";
+ {Lock l;
+  if(action=="ai_config"){ok=xiaozhi_test_config(o,message);}
+  else if(action=="ai_test"){if(!recording&&recording_data&&record_samples>=16000){vehicle_stop_all("ai_asr_test_locked");ok=xiaozhi_test_run(recording_data,record_samples,message);}else message="Ghi âm 5 giây trước khi thử ASR";}
+  else if(action=="record"){if(mic_ready&&recording_data&&!recording){record_samples=0;recording=true;ok=true;message="Đang ghi 5 giây dữ liệu I2S thực";}else message="I2S/bộ nhớ chưa sẵn sàng hoặc đang ghi";}
+  else if(action=="display"){
+   auto*f=cJSON_GetObjectItem(o,"expression"),*p=cJSON_GetObjectItem(o,"pattern");int rot=0,x=0,y=0;
+   std::string face=cJSON_IsString(f)?f->valuestring:"happy",test=cJSON_IsString(p)?p->valuestring:"face";
+   bool validface=face=="happy"||face=="sad"||face=="sleep"||face=="listening"||face=="thinking";
+   bool validtest=test=="face"||test=="red"||test=="green"||test=="blue"||test=="white"||test=="black";
+   if(validface&&validtest&&number(o,"rotation",0,3,rot)&&number(o,"x_offset",0,32,x)&&number(o,"y_offset",0,32,y)){
+    expression=face;pattern=test;rotation=rot;xoff=x;yoff=y;dirty=true;ok=panel_ready;message=ok?"Đã xếp lệnh vẽ; cần quan sát màu/chiều trên TFT":"TFT lỗi SPI; lệnh chưa thực hiện";
+   }
+  }
+ }
+ cJSON_Delete(o);auto*out=cJSON_CreateObject();cJSON_AddBoolToObject(out,"ok",ok);cJSON_AddStringToObject(out,"message",message.c_str());return reply(r,out);
+}
+void u16(uint8_t*p,uint16_t n){p[0]=n;p[1]=n>>8;}void u32(uint8_t*p,uint32_t n){for(int i=0;i<4;i++)p[i]=n>>(i*8);}
+esp_err_t wav(httpd_req_t*r){if(!authorize(r))return ESP_OK;int count;{Lock l;if(recording||!recording_data||record_samples==0)return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Chưa có WAV hoàn chỉnh");count=record_samples;}
+ uint8_t h[44]={};memcpy(h,"RIFF",4);u32(h+4,36+count*2);memcpy(h+8,"WAVEfmt ",8);u32(h+16,16);u16(h+20,1);u16(h+22,1);u32(h+24,16000);u32(h+28,32000);u16(h+32,2);u16(h+34,16);memcpy(h+36,"data",4);u32(h+40,count*2);
+ httpd_resp_set_type(r,"audio/wav");httpd_resp_set_hdr(r,"Content-Disposition","attachment; filename=teo-inmp441-16k.wav");httpd_resp_set_hdr(r,"Cache-Control","no-store");if(httpd_resp_send_chunk(r,(char*)h,44)!=ESP_OK)return ESP_FAIL;
+ // Single HTTP server task serializes record requests and this download.
+ for(int pos=0;pos<count;pos+=1024)if(httpd_resp_send_chunk(r,(char*)(recording_data+pos),std::min(1024,count-pos)*2)!=ESP_OK)return ESP_FAIL;
+ return httpd_resp_send_chunk(r,nullptr,0);
+}
+extern const char html[] asm("_binary_hardware_html_start");
+esp_err_t page(httpd_req_t*r){httpd_resp_set_type(r,"text/html; charset=utf-8");httpd_resp_set_hdr(r,"Content-Security-Policy","default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'");return httpd_resp_send(r,html,HTTPD_RESP_USE_STRLEN);}
+}
+void hardware_start(){guard=xSemaphoreCreateMutex();xiaozhi_test_init();recording_data=(int16_t*)heap_caps_malloc(record_capacity*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);if(!recording_data)log_event("MIC: thiếu PSRAM cho WAV; vẫn thử mức âm");if(xTaskCreate(display_task,"tft_test",4096,nullptr,2,nullptr)!=pdPASS)log_event("TFT task không tạo được");if(xTaskCreate(mic_task,"i2s_rx_test",6144,nullptr,4,nullptr)!=pdPASS)log_event("MIC task không tạo được");}
+void hardware_register(httpd_handle_t s){struct Route{const char*path;httpd_method_t method;esp_err_t(*handler)(httpd_req_t*);};for(auto r:{Route{"/",HTTP_GET,page},Route{"/hardware",HTTP_GET,page},Route{"/api/hardware",HTTP_GET,status},Route{"/api/hardware",HTTP_POST,control},Route{"/api/mic.wav",HTTP_GET,wav}}){httpd_uri_t u{};u.uri=r.path;u.method=r.method;u.handler=r.handler;ESP_ERROR_CHECK(httpd_register_uri_handler(s,&u));}}
