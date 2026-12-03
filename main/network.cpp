@@ -5,20 +5,43 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "settings.h"
+#include "mdns.h"
+#include <ctime>
+#include <vector>
 #include "teo.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-static std::atomic<bool> connected{false};
+static std::atomic<bool> connected{
+  false 
+}
+;
 static bool ntp_started = false, ready = false;
-static std::atomic<int64_t> next_retry{0};
+static std::atomic<int64_t> next_retry{
+  0 
+}
+;
 static int attempts = 0;
+static std::atomic<int64_t> https_time{
+  0 
+}
+;
+static bool mdns_ok=false;
+static SemaphoreHandle_t scan_mutex;
+static std::atomic<bool> scanning{
+  false 
+}
+;
+static std::string scan_result="[]";
+static std::atomic<int> scan_error{
+  ESP_OK 
+}
+;
 static esp_netif_t *station = nullptr;
 static void wifi_event(void *, esp_event_base_t base, int32_t id, void *) {
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
     connected = false;
-    next_retry = esp_timer_get_time() +
-                 int64_t(std::min(60, 2 << std::min(attempts++, 5))) * 1000000;
+    next_retry = esp_timer_get_time() + int64_t(std::min(60, 2 << std::min(attempts++, 5))) * 1000000;
   }
   if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     connected = true;
@@ -34,11 +57,11 @@ void network_start() {
   wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
   init.nvs_enable = 0;
   ESP_ERROR_CHECK(esp_wifi_init(&init));
-  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
-                                             wifi_event, nullptr));
-  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
-                                             wifi_event, nullptr));
-  wifi_config_t ap{};
+  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, nullptr));
+  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, nullptr));
+  wifi_config_t ap{
+  }
+  ;
   memcpy(ap.ap.ssid, ap_ssid.data(), ap_ssid.size());
   ap.ap.ssid_len = ap_ssid.size();
   memcpy(ap.ap.password, ap_password.data(), ap_password.size());
@@ -49,27 +72,32 @@ void network_start() {
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
   ESP_ERROR_CHECK(esp_wifi_start());
   ready = true;
+  scan_mutex=xSemaphoreCreateMutex();
+  if(mdns_init()==ESP_OK){
+    mdns_ok=mdns_hostname_set("teo")==ESP_OK;
+    mdns_instance_name_set("TEO Robot");
+    mdns_service_add(nullptr,"_http","_tcp",80,nullptr,0);
+  }
   Settings wifi("wifi");
   auto ssid = wifi.GetString("ssid"), pass = wifi.GetString("password");
-  if (!ssid.empty())
-    network_configure(ssid, pass);
+  if (!ssid.empty()) network_configure(ssid, pass);
   log_event("AP cấu hình sẵn sàng: 192.168.4.1; mật khẩu/token xem USB serial");
 }
 bool network_configure(const std::string &ssid, const std::string &password) {
-  if (!ready || ssid.empty() || ssid.size() > 32 || password.size() > 63 ||
-      (!password.empty() && password.size() < 8))
-    return false;
-  wifi_config_t config{};
+  if (!ready || ssid.empty() || ssid.size() > 32 || password.size() > 63 || (!password.empty() && password.size() < 8)) return false;
+  wifi_config_t config{
+  }
+  ;
   memcpy(config.sta.ssid, ssid.data(), ssid.size());
   memcpy(config.sta.password, password.data(), password.size());
   esp_wifi_disconnect();
-  if (esp_wifi_set_config(WIFI_IF_STA, &config) != ESP_OK)
-    return false;
+  if (esp_wifi_set_config(WIFI_IF_STA, &config) != ESP_OK) return false;
   {
     Settings wifi("wifi", true);
     wifi.SetString("ssid", ssid);
     wifi.SetString("password", password);
   }
+  next_retry=esp_timer_get_time()+5000000;
   esp_wifi_connect();
   return true;
 }
@@ -81,18 +109,26 @@ void network_maintenance() {
     ntp_started = true;
   }
   if (!connected && next_retry && esp_timer_get_time() >= next_retry) {
-    next_retry = 0;
+    next_retry = esp_timer_get_time()+5000000;
     esp_wifi_connect();
   }
 }
 std::string network_json() {
   cJSON *o = cJSON_CreateObject();
-  wifi_ap_record_t info{};
-  esp_netif_ip_info_t ip{};
+  wifi_ap_record_t info{
+  }
+  ;
+  esp_netif_ip_info_t ip{
+  }
+  ;
   bool up = esp_wifi_sta_get_ap_info(&info) == ESP_OK;
   esp_netif_get_ip_info(station, &ip);
   char address[20];
   snprintf(address, sizeof(address), IPSTR, IP2STR(&ip.ip));
+  cJSON_AddBoolToObject(o,"mdns",mdns_ok);
+  cJSON_AddStringToObject(o,"hostname","teo.local");
+  cJSON_AddBoolToObject(o,"ntp",time(nullptr)>=1704067200);
+  cJSON_AddStringToObject(o,"internet",https_time>0&&esp_timer_get_time()/1000-https_time.load()<300000?"HTTPS reachable recently":"not_verified");
   cJSON_AddBoolToObject(o, "connected", up);
   cJSON_AddStringToObject(o, "ssid", up ? (char *)info.ssid : "");
   cJSON_AddNumberToObject(o, "rssi", up ? info.rssi : 0);
@@ -103,4 +139,82 @@ std::string network_json() {
   cJSON_free(p);
   cJSON_Delete(o);
   return s;
+}
+bool network_sta_connected(){
+  return connected.load();
+}
+void network_note_https(bool ok){
+  if(ok)https_time=esp_timer_get_time()/1000;
+}
+static void scan_task(void*){
+  wifi_scan_config_t cfg{
+  }
+  ;
+  cfg.show_hidden=false;
+  auto err=esp_wifi_scan_start(&cfg,true);
+  auto*a=cJSON_CreateArray();
+  if(err==ESP_OK){
+    uint16_t n=20;
+    wifi_ap_record_t records[20]{
+    }
+    ;
+    if(esp_wifi_scan_get_ap_records(&n,records)==ESP_OK)for(int i=0;i<n;i++){
+      auto*o=cJSON_CreateObject();
+      cJSON_AddStringToObject(o,"ssid",(char*)records[i].ssid);
+      cJSON_AddNumberToObject(o,"rssi",records[i].rssi);
+      cJSON_AddBoolToObject(o,"secured",records[i].authmode!=WIFI_AUTH_OPEN);
+      cJSON_AddItemToArray(a,o);
+    }
+  }
+  scan_error=err;
+  char*p=cJSON_PrintUnformatted(a);
+  xSemaphoreTake(scan_mutex,portMAX_DELAY);
+  scan_result=p?p:"[]";
+  xSemaphoreGive(scan_mutex);
+  cJSON_free(p);
+  cJSON_Delete(a);
+  scanning=false;
+  vTaskDelete(nullptr);
+}
+static esp_err_t scan_handler(httpd_req_t*r){
+  if(!authorize(r))return ESP_OK;
+  if(r->content_len>0){
+    char discard[64];
+    int left=r->content_len;
+    if(left>64)return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Body too large");
+    while(left>0){
+      int n=httpd_req_recv(r,discard,std::min(left,64));
+      if(n<=0)return ESP_FAIL;
+      left-=n;
+    }
+  }
+  if(r->method==HTTP_POST&&!scanning.exchange(true)){
+    if(xTaskCreate(scan_task,"wifi_scan",4096,nullptr,2,nullptr)!=pdPASS)scanning=false;
+  }
+  auto*o=cJSON_CreateObject();
+  cJSON_AddBoolToObject(o,"scanning",scanning);
+  cJSON_AddStringToObject(o,"error",esp_err_to_name((esp_err_t)scan_error.load()));
+  xSemaphoreTake(scan_mutex,portMAX_DELAY);
+  cJSON_AddItemToObject(o,"networks",cJSON_Parse(scan_result.c_str()));
+  xSemaphoreGive(scan_mutex);
+  char*p=cJSON_PrintUnformatted(o);
+  httpd_resp_set_type(r,"application/json");
+  auto e=httpd_resp_send(r,p?p:"{}",HTTPD_RESP_USE_STRLEN);
+  cJSON_free(p);
+  cJSON_Delete(o);
+  return e;
+}
+void network_register(httpd_handle_t s){
+  for(auto method:{
+    HTTP_GET,HTTP_POST 
+  }
+  ){
+    httpd_uri_t u{
+    }
+    ;
+    u.uri="/api/wifi/scan";
+    u.method=method;
+    u.handler=scan_handler;
+    ESP_ERROR_CHECK(httpd_register_uri_handler(s,&u));
+  }
 }
