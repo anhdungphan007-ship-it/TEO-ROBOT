@@ -29,13 +29,13 @@ void Axis::tick(int64_t now) {
     actual = std::max(actual - 5, desired);
 }
 bool Vehicle::configure(const VehicleConfig &c, std::string &error) {
-  if (c.rear_speed < 0 || c.rear_speed > 50 || c.front_speed < 0 ||
-      c.front_speed > 50 || c.front_ms < 50 || c.front_ms > 500) {
+  if (c.rear_speed < 0 || c.rear_speed > (c.differential ? 100 : 50) || c.front_speed < 0 ||
+      c.front_speed > (c.differential ? 100 : 50) || c.front_ms < 50 || c.front_ms > 500) {
     error = "Tốc độ 0–50%; xung trước 50–500 ms";
     return false;
   }
   for (int p : c.light_gpio)
-    if (p != -1 && p != 4 && p != 5) {
+    if (p != -1 && (c.differential || (p != 4 && p != 5))) {
       error = "GPIO đèn chỉ được đề xuất 4/5; cần kiểm tra xung đột";
       return false;
     }
@@ -146,7 +146,7 @@ bool Vehicle::drive(ControlSource source, const std::string &id,
     error = "Hướng -1/0/1, thời lượng 1–3000 ms";
     return false;
   }
-  if (rd && fd && !config.combined_calibrated) {
+  if (rd && fd && !config.differential && !config.combined_calibrated) {
     error = "Chưa hiệu chuẩn phối hợp hai motor";
     return false;
   }
@@ -155,7 +155,7 @@ bool Vehicle::drive(ControlSource source, const std::string &id,
   rear.target = rd * config.rear_speed;
   front.target = fd * config.front_speed;
   rear_until = rd ? now + duration : 0;
-  front_until = fd ? now + std::min(duration, source == ControlSource::Voice ? std::min(config.front_ms, 200) : config.front_ms) : 0;
+  front_until = fd ? now + (config.differential ? duration : std::min(duration, source == ControlSource::Voice ? std::min(config.front_ms, 200) : config.front_ms)) : 0;
   reason = "command_accepted_no_position_feedback";
   return true;
 }
@@ -164,7 +164,7 @@ bool Vehicle::test_motor(ControlSource source, const std::string &id,
                          int percent, int duration, int64_t now,
                          std::string &error) {
   if (axis < 0 || axis > 1 || (direction != -1 && direction != 1) ||
-      percent < 10 || percent > 50 || duration < 100 || duration > 400) {
+      percent < (config.differential ? 0 : 10) || percent > (config.differential ? 100 : 50) || duration < 100 || duration > 400) {
     error = "Test: motor 0/1, chiều -1/1, PWM 10–50%, xung 100–400 ms";
     return false;
   }
@@ -196,7 +196,7 @@ bool Vehicle::adjust_speed(ControlSource source, const std::string &id,
     if (!claim(source, id, sequence, now, error))
       return false;
   }
-  config.rear_speed = std::clamp(config.rear_speed + delta, 0, 50);
+  config.rear_speed = std::clamp(config.rear_speed + delta, 0, config.differential ? 100 : 50);
   if (rear.target)
     rear.target = (rear.target > 0 ? 1 : -1) * config.rear_speed;
   return true;
@@ -356,6 +356,7 @@ bool apply_phrase(Vehicle &v, const std::string &text, ControlSource src,
     m = "Lệnh ngoài danh sách cho phép; không điều khiển GPIO tùy ý";
     return false;
   }
+  if(v.config.differential){int l=std::clamp(rear+front,-1,1),r=std::clamp(rear-front,-1,1);rear=l;front=r;duration=200;}
   bool ok = v.drive(src, session, seq, rear, front, duration, now, m);
   if (ok)
     m = "Đã nhận lệnh motor có giới hạn thời gian; không xác nhận góc/khoảng "
