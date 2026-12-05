@@ -90,7 +90,7 @@ namespace {
         auto*ap=cJSON_GetObjectItem(o,"audio_params");
         auto*sr=cJSON_GetObjectItem(ap,"sample_rate");
         auto*ch=cJSON_GetObjectItem(ap,"channels");
-        bool supported=!cJSON_IsNumber(ch)||ch->valueint==1;
+        bool supported=(!cJSON_IsNumber(ch)||ch->valueint==1)&&(value(ap,"format").empty()||value(ap,"format")=="opus");
         if(cJSON_IsNumber(sr))supported=supported&&speaker_rate(sr->valueint);
         hello=!session.empty()&&supported;
         if(!supported)state="Máy chủ trả audio format/rate chưa hỗ trợ";
