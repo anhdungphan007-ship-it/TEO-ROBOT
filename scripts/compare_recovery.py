@@ -37,6 +37,6 @@ new=header((root/'build/teo-robot-n16r8.bin').read_bytes());assert new['mode']==
 old=report['v0.4.0-test.3']['bootloader.bin']['header'];newboot=header((root/'build/bootloader/bootloader.bin').read_bytes())
 assert {k:old[k]for k in ['mode','size_freq','chip']}=={k:newboot[k]for k in ['mode','size_freq','chip']},'bootloader flash/chip header differs from tested baseline'
 assert 0x40370000<=int(newboot['entry'],16)<0x40400000, 'ESP32S3 IRAM entry'
-report['test5']={'app_header':new,'bootloader_header':newboot,'flash_files':files,'default_recovery':['ota_data_initial.bin','teo-robot-v0.4.0-test.5-ota.bin'],'bootloader_required':False,'rom_reset_root_cause':'Not established from truncated ROM reset trace; Saved PC is ROM, not application ELF. Matching MD5 proves bytes written, not successful boot.'}
+report['test6']={'app_header':new,'bootloader_header':newboot,'flash_files':files,'default_recovery':['ota_data_initial.bin','teo-robot-v0.4.0-test.6-ota.bin'],'bootloader_required':False,'rom_reset_root_cause':'Not established from truncated ROM reset trace; Saved PC is ROM, not application ELF. Matching MD5 proves bytes written, not successful boot.'}
 (root/'COMPATIBILITY-REPORT.json').write_text(json.dumps(report,indent=2))
-print('PASS actual TEST3/TEST4 release SHA/header chip/DIO/16MB and unchanged partition/otadata; TEST5 boot header/entry compatible; no mandatory bootloader replacement')
+print('PASS actual TEST3/TEST4 release SHA/header chip/DIO/16MB and unchanged partition/otadata; TEST6 boot header/entry compatible; no mandatory bootloader replacement')
