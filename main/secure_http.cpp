@@ -43,7 +43,7 @@ namespace {
       c.disable_auto_redirect=true;
       c.buffer_size=4096;
       c.buffer_size_tx=8192;
-      c.user_agent="TEO-ROBOT/0.4.0-test.4";
+      c.user_agent="TEO-ROBOT/0.4.0-test.5";
       auto*t=new Connection;
       c.user_data=t;
       c.event_handler=event;
