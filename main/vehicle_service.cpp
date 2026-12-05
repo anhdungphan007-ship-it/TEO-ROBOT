@@ -538,7 +538,7 @@ namespace {
 cJSON *vehicle_status() {
   Lock lock;
   auto *o = cJSON_CreateObject();
-  cJSON_AddStringToObject(o, "version", "0.4.0-test.3");
+  cJSON_AddStringToObject(o, "version", "0.4.0-test.4");
   cJSON_AddBoolToObject(o, "motor_initialized", motor_initialized);
   cJSON_AddBoolToObject(o, "safety_ready", safety_ready.load());
   cJSON_AddStringToObject(o, "last_pwm_error", esp_err_to_name(last_pwm_error));
@@ -602,7 +602,7 @@ void vehicle_safe_boot(){
 void vehicle_start() {
   mutex = xSemaphoreCreateMutex();
   vehicle_safe_boot();
-  ESP_LOGI("TEO_VEHICLE", "boot 0.4.0-test.3: LEFT GPIO4/5; RIGHT GPIO6/7; outputs DISARMED");
+  ESP_LOGI("TEO_VEHICLE", "boot 0.4.0-test.4: LEFT GPIO4/5; RIGHT GPIO6/7; outputs DISARMED");
   auto *saved = cJSON_Parse(load_data("vehicle_v4", "{}").c_str());
   auto c = car.config;
   c.differential=true;
