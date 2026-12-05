@@ -1,93 +1,50 @@
-name: TEO N16R8 firmware
+name: TEO Xiaozhi VN fixed pins
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.4.0-test.6 after hardware-profile software checks
-        type: boolean
-        default: true
-      deploy_ota:
-        description: Signed permission to deploy this Testing release via Auto OTA
+        description: Publish verified native VN voice build for TEO fixed GPIO
         type: boolean
         default: true
 permissions:
   contents: write
 concurrency:
-  group: teo-n16r8
+  group: teo-xiaozhi-vn
   cancel-in-progress: false
 jobs:
   firmware:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    container: espressif/idf:v5.4.2
+    container: espressif/idf:v5.5.1
     steps:
       - uses: actions/checkout@v4
-      - name: Require existing OTA signing key
-        env:
-          KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
-        run: test -n "$KEY" && test -s main/ota_public.pem
+      - uses: actions/checkout@v4
+        with:
+          repository: IOT-AI-VN/xiaozhi-esp32_vietnam
+          ref: 137deb6791a93e4571dc6e183d1c0960ed8b22af
+          path: vn
+          submodules: recursive
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Prepare pinned portable Opus and Espressif WebSocket
+      - name: Apply fixed GPIO and Vietnamese font profile
         shell: bash
-        run: |
-          mkdir -p vendor
-          git clone --no-checkout https://github.com/xiph/opus.git vendor/opus
-          git -C vendor/opus checkout ddbe48383984d56acd9e1ab6a090c54ca6b735a6
-          git clone --no-checkout https://github.com/espressif/esp-protocols.git vendor/esp-protocols
-          git -C vendor/esp-protocols checkout a25818b0f74e904882a567432b05a6ad7dacaed0
-          test "$(git -C vendor/esp-protocols rev-parse HEAD)" = a25818b0f74e904882a567432b05a6ad7dacaed0
-          cp -r vendor/esp-protocols/components/esp_websocket_client components/esp_websocket_client
-          rm components/esp_websocket_client/idf_component.yml
-          cp -r vendor/esp-protocols/components/mdns components/mdns
-          rm components/mdns/idf_component.yml
-          python scripts/prepare_hardware_deps.py
-      - name: Software safety and Dashboard checks
+        run: python vn-teo/scripts/prepare.py vn
+      - name: Build native streaming ESP32-S3 voice firmware
         shell: bash
+        working-directory: vn
         run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -I components/robot/include components/robot/robot.cpp tests/robot_test.cpp -o /tmp/robot_test
-          /tmp/robot_test
-          g++ -std=c++17 -Wall -Wextra -Werror -I components/robot/include components/robot/lab.cpp tests/lab_test.cpp -o /tmp/lab_test
-          /tmp/lab_test
-          g++ -std=c++17 -Wall -Wextra -Werror -I components/vehicle/include components/vehicle/vehicle.cpp tests/vehicle_test.cpp -o /tmp/vehicle_test
-          /tmp/vehicle_test
-          g++ -std=c++17 -Wall -Wextra -Werror -I components/vehicle/include components/vehicle/vehicle.cpp tests/differential_test.cpp -o /tmp/differential_test
-          /tmp/differential_test
-          g++ -std=c++17 -Wall -Wextra -Werror -I components/vehicle/include components/vehicle/vehicle.cpp tests/startup_test.cpp -o /tmp/startup_test
-          /tmp/startup_test
-          g++ -std=c++17 -Wall -Wextra -Werror -I main tests/ota_policy_test.cpp -o /tmp/ota_policy_test
-          /tmp/ota_policy_test
-          g++ -std=c++17 -Wall -Wextra -Werror -I main tests/audio_pcm_test.cpp -o /tmp/audio_pcm_test
-          /tmp/audio_pcm_test
-          g++ -std=c++17 -Wall -Wextra -Werror -I main tests/text_layout_test.cpp -o /tmp/text_layout_test
-          /tmp/text_layout_test
-          g++ -std=c++17 -Wall -Wextra -Werror -I main tests/voice_vad_test.cpp -o /tmp/voice_vad_test
-          /tmp/voice_vad_test
-          python scripts/check.py
-          python tests/hardware_contract_test.py
-          python tests/memory_contract_test.py
-      - name: Build ESP32-S3 N16R8 hardware test
+          . "$IDF_PATH/export.sh"
+          idf.py -DIDF_TARGET=esp32s3 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.teo" build
+          idf.py size
+      - name: Verify real partition offsets and package without NVS
         shell: bash
         run: |
           . "$IDF_PATH/export.sh"
-          idf.py set-target esp32s3
-          idf.py build
-          idf.py size | tee firmware-size.txt
-      - name: Sign and verify real OTA image
-        shell: bash
-        env:
-          TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
-          TEO_OTA_DEPLOY: ${{ inputs.deploy_ota }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          . "$IDF_PATH/export.sh"
-          python scripts/compare_recovery.py
-          python scripts/package.py
-          python scripts/verify_v042.py
-          cp firmware-size.txt dist/
-      - name: Publish hardware test prerelease
+          python vn-teo/scripts/package.py vn
+      - name: Publish private prerelease
         if: inputs.publish
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/release.py
+        run: python vn-teo/scripts/release.py
