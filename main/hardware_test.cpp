@@ -343,7 +343,11 @@ namespace {
       auto lines=vn_wrap(body,(width()-8)/10);
       int per=std::max(1,(height()-56)/15),pages=(lines.size()+per-1)/per;
       int page=((esp_timer_get_time()-page_start)/6000000)%std::max(1,pages);
-      text(4,23,speaker_active()?"SPEAKING":ai_busy?"THINKING":auto_voice?"LISTENING":"READY",0x07e0);
+      bool talking=speaker_active();
+      text(4,23,talking?"SPEAKING":ai_busy?"THINKING":auto_voice?"LISTENING":"READY",0x07e0);
+      uint16_t emotion=talking?0x07ff:ai_busy?0xffe0:0x07e0;
+      rectangle(width()-20,23,4,ai_busy?2:5,emotion);rectangle(width()-10,23,4,5,emotion);
+      rectangle(width()-17,31,10,talking?3:1,emotion);
       for(int i=0;i<per&&page*per+i<int(lines.size());i++)unicode_line(4,40+15*i,lines[page*per+i],0xffff);
       text(4,height()-12,std::to_string(page+1)+"/"+std::to_string(pages),0x07ff);
       return;
