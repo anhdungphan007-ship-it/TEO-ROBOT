@@ -290,7 +290,7 @@ namespace {
     cJSON_AddNumberToObject(o,"flash_size",16777216);
     auto*app=cJSON_AddObjectToObject(o,"application");
     cJSON_AddStringToObject(app,"name","teo-robot-n16r8");
-    cJSON_AddStringToObject(app,"version","0.4.0.4");
+    cJSON_AddStringToObject(app,"version","0.4.0.5");
     auto*board=cJSON_AddObjectToObject(o,"board");
     cJSON_AddStringToObject(board,"type","teo-s3-n16r8");
     cJSON_AddStringToObject(board,"name","teo-s3-n16r8");

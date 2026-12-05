@@ -6,7 +6,9 @@
 #include "speaker.hpp"
 #include "text_layout.hpp"
 #include "voice_vad.hpp"
+#include "settings.h"
 #include <sys/time.h>
+#include <ctime>
 #include "hardware_map.hpp"
 #include "ota_policy.hpp"
 #include "esp_flash.h"
@@ -66,13 +68,14 @@ namespace {
   bool dirty=true;
   uint16_t *canvas=nullptr,*previous=nullptr;
   bool force_flush=true;
-  std::atomic<bool> auto_voice{false};
+  std::atomic<bool> auto_voice{false},mic_enabled{true},boot_voice{false};
+  bool boot_voice_applied=false;
   int16_t *voice_pcm=nullptr;
   int voice_count=0;VoiceVad voice_vad;
   int64_t next_voice=0;
   int width(); int height(); bool rectangle(int,int,int,int,uint16_t); bool cmd(uint8_t,const uint8_t*,size_t); bool tx(bool,const void*,size_t);
   void voice_feed(const int16_t*pcm,int n,int level){
-    if(!auto_voice||!voice_pcm||xiaozhi_busy()||speaker_active()||!network_sta_connected()||!auto_ota_display().empty()){
+    if(!mic_enabled||!auto_voice||!voice_pcm||xiaozhi_busy()||speaker_active()||!network_sta_connected()||!auto_ota_display().empty()){
       voice_count=0;voice_vad.reset();return;
     }
     if(esp_timer_get_time()<next_voice)return;
@@ -324,7 +327,7 @@ namespace {
     }
     rectangle(0,0,width(),height(),0);
     text(5,5,"TEO",0x07ff,2);
-    text(48,8,"TEST.4",0xffff);
+    text(48,8,"TEST.5",0xffff);
     auto update=auto_ota_display();
     if(!update.empty()){
       text(5,35,update,0xffe0,2);
@@ -484,10 +487,21 @@ namespace {
       return;
     }
     log_event("MIC: I2S RX 16kHz stereo slots LEFT/RIGHT -> selected PCM16 mono WAV; gain8 default; không phát loa");
+    bool rx_running=true;
     int32_t raw[512];
     double dc=0;
     int previous_channel=-1;
     for(;;){
+      if(!mic_enabled){
+        if(rx_running){i2s_channel_disable(rx);rx_running=false;}
+        {Lock l;rms=peak=0;recording=false;}
+        vTaskDelay(pdMS_TO_TICKS(100));continue;
+      }
+      if(!rx_running){e=i2s_channel_enable(rx);rx_running=e==ESP_OK;if(!rx_running){vTaskDelay(pdMS_TO_TICKS(100));continue;}}
+      if(!boot_voice_applied&&boot_voice&&network_sta_connected()&&time(nullptr)>=1704067200){
+        auto*st=xiaozhi_test_status();bool configured=cJSON_IsTrue(cJSON_GetObjectItem(st,"configured"));cJSON_Delete(st);
+        if(configured){auto_voice=true;boot_voice_applied=true;vehicle_stop_all("boot_voice_opt_in");log_event("AI auto voice enabled by saved user permission");}
+      }
       size_t n=0;
       e=i2s_channel_read(rx,raw,sizeof(raw),&n,100);
       int16_t pcm[256];
@@ -576,12 +590,14 @@ namespace {
       cJSON_AddNumberToObject(o,"mic_gain",mic_gain.load());
       cJSON_AddBoolToObject(o,"data_fresh",fresh);
       cJSON_AddBoolToObject(o,"signal_detected",signal);
-      cJSON_AddStringToObject(o,"mic_status",!mic_ready?"I2S lỗi":!fresh?"Không nhận dữ liệu I2S":signal?"Có tín hiệu; nghe WAV để xác nhận":"Không có tín hiệu hoặc đang im lặng; kiểm tra dây/kênh trái");
+      cJSON_AddStringToObject(o,"mic_status",!mic_enabled?"MIC đã tắt theo lựa chọn người dùng":!mic_ready?"I2S lỗi":!fresh?"Không nhận dữ liệu I2S":signal?"Có tín hiệu; nghe WAV để xác nhận":"Không có tín hiệu hoặc đang im lặng; kiểm tra dây/kênh trái");
       cJSON_AddBoolToObject(o,"recording",recording);
       cJSON_AddNumberToObject(o,"record_samples",record_samples);
       cJSON_AddNumberToObject(o,"sample_rate",16000);
       cJSON_AddItemToObject(o,"speaker",speaker_status());
       cJSON_AddBoolToObject(o,"auto_voice",auto_voice.load());
+      cJSON_AddBoolToObject(o,"mic_enabled",mic_enabled.load());
+      cJSON_AddBoolToObject(o,"boot_voice",boot_voice.load());
       cJSON_AddItemToObject(o,"ai",xiaozhi_test_status());
     }
     cJSON_AddItemToObject(o,"ota",auto_ota_status());
@@ -614,7 +630,17 @@ namespace {
     std::string message="Thông số không hợp lệ";
     {
       Lock l;
-      if(action=="clock_sync"){
+      if(action=="voice_preferences"){
+        auto*m=cJSON_GetObjectItem(o,"mic_enabled"),*b=cJSON_GetObjectItem(o,"boot_voice");
+        if(cJSON_IsBool(m)&&cJSON_IsBool(b)){
+          Settings prefs("teo_voice",true);mic_enabled=cJSON_IsTrue(m);boot_voice=cJSON_IsTrue(b);
+          prefs.SetBool("mic",mic_enabled);prefs.SetBool("boot",boot_voice);
+          boot_voice_applied=true;
+          if(!mic_enabled){auto_voice=false;xiaozhi_cancel();recording=false;}
+          ok=true;message="Đã lưu quyền MIC và tự hội thoại sau khởi động; không tự mở khóa motor";
+        }
+      }
+      else if(action=="clock_sync"){
         auto*v=cJSON_GetObjectItem(o,"unix_time");
         if(cJSON_IsNumber(v)&&v->valuedouble>=1767225600&&v->valuedouble<=4102444800){
           timeval tv{time_t(v->valuedouble),0};ok=settimeofday(&tv,nullptr)==0;message="Giờ do người dùng/trình duyệt cung cấp; TLS vẫn kiểm chứng CA/hostname/date";
@@ -624,7 +650,7 @@ namespace {
       else if(action=="auto_voice"){
         auto*v=cJSON_GetObjectItem(o,"enabled");
         auto*status=xiaozhi_test_status();bool configured=cJSON_IsTrue(cJSON_GetObjectItem(status,"configured"));cJSON_Delete(status);
-        if(cJSON_IsBool(v)&&(!cJSON_IsTrue(v)||(configured&&mic_ready&&voice_pcm&&network_sta_connected()))){
+        if(cJSON_IsBool(v)&&(!cJSON_IsTrue(v)||(configured&&mic_enabled&&mic_ready&&voice_pcm&&network_sta_connected()))){
           auto_voice=cJSON_IsTrue(v);vehicle_stop_all("voice_mode_locked");
           if(!auto_voice)xiaozhi_cancel();
           ok=true;message=auto_voice?"Nghe tự động theo VAD; không có wake word; motor khóa":"Đã dừng hội thoại tự động";
@@ -641,7 +667,7 @@ namespace {
         ok=xiaozhi_test_config(o,message);
       }
       else if(action=="ai_test"){
-        if(!recording&&recording_data&&record_samples>=16000){
+        if(mic_enabled&&!recording&&recording_data&&record_samples>=16000){
           vehicle_stop_all("ai_asr_test_locked");
           ok=xiaozhi_test_run(recording_data,record_samples,message);
         }
@@ -658,7 +684,7 @@ namespace {
         }
       }
       else if(action=="record"){
-        if(mic_ready&&recording_data&&!recording){
+        if(mic_enabled&&mic_ready&&recording_data&&!recording){
           record_samples=0;
           recording=true;
           ok=true;
@@ -765,6 +791,7 @@ namespace {
 }
 void hardware_start(){
   guard=xSemaphoreCreateMutex();
+  {Settings prefs("teo_voice");mic_enabled=prefs.GetBool("mic",true);boot_voice=prefs.GetBool("boot",false);}
   xiaozhi_test_init();
   speaker_init();
   voice_pcm=(int16_t*)heap_caps_malloc(record_capacity*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);

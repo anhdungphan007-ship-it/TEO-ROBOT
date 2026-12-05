@@ -10,8 +10,8 @@ inline int compare(const Version&a,const Version&b){for(int d:{a.major-b.major,a
 inline bool newer(const std::string&a,const std::string&b){auto x=parse(a),y=parse(b);return x.valid&&y.valid&&compare(x,y)>0;}
 inline bool https(const std::string&s){return s.rfind("https://",0)==0&&s.size()<4096&&s.find_first_of("\r\n|@# ")==std::string::npos;}
 inline bool field(const std::string&s){return !s.empty()&&s.find_first_of("|\r\n")==std::string::npos;}
-constexpr const char* release="0.4.0-test.4";
-constexpr const char* image="0.4.0.4";
+constexpr const char* release="0.4.0-test.5";
+constexpr const char* image="0.4.0.5";
 constexpr const char* repository="anhdungphan007-ship-it/TEO-ROBOT";
 constexpr const char* hardware="4wd-st7735-inmp441-v1";
 constexpr const char* partitions="a5754310114dcb0c2b46c3a988498d2cb45aca117161b5a1c6660289ec0fbc81";

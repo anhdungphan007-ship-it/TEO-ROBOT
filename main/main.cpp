@@ -91,6 +91,7 @@ static void* json_alloc(size_t n) {
   return p ? p : heap_caps_malloc(n,MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 extern "C" void app_main() {
+  printf("TEO boot stage: app_main reset_reason=%d\n",int(esp_reset_reason()));
   vehicle_safe_boot();
   cJSON_Hooks hooks{json_alloc,heap_caps_free};
   cJSON_InitHooks(&hooks);
@@ -140,11 +141,12 @@ extern "C" void app_main() {
     }
   }
   cJSON_Delete(schedules);
-  log_event("TÈO 0.4.0-test.4: 4WD GPIO4/5/6/7; TFT12/11/10/9/14; I2S15/16/17");
+  log_event("TÈO 0.4.0-test.5: 4WD GPIO4/5/6/7; TFT12/11/10/9/14; I2S15/16/17");
   lab_load();
   network_start();
   vehicle_start();
   auto_ota_start();
+  log_event("Boot stage: hardware init after NVS/Wi-Fi/vehicle safety");
   hardware_start();
   web_start();
   esp_task_wdt_add(nullptr);

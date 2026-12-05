@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.4.0-test.4 after hardware-profile software checks
+        description: Publish v0.4.0-test.5 after hardware-profile software checks
         type: boolean
         default: true
       deploy_ota:
@@ -79,8 +79,10 @@ jobs:
         env:
           TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
           TEO_OTA_DEPLOY: ${{ inputs.deploy_ota }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           . "$IDF_PATH/export.sh"
+          python scripts/compare_recovery.py
           python scripts/package.py
           python scripts/verify_v042.py
           cp firmware-size.txt dist/

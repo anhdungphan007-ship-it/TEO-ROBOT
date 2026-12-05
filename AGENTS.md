@@ -1,3 +1,8 @@
+# TEST.5 recovery and voice
+- Kế thừa TEST.4, feature/v0.4.0-test.5; Ubuntu hosted. So sánh release binaries/headers, không suy đoán nguyên nhân ROM chỉ từ MD5 hoặc tăng watchdog.
+- Không xóa NVS; sparse recovery chỉ app/otadata, bootloader tùy chọn nếu cần thực sự; kiểm tra partition/RSA/DIO/16MB/PSRAM.
+- Tự nghe lúc boot chỉ sau opt-in lưu NVS; tắt MIC phải dừng RX/AI. Không tắt watchdog/TLS.
+
 # TEST.4 memory fix
 - Kế thừa TEST.3. TLS allocation failure0x7f00 trên robot; fix PSRAM TLS/speaker queue + truthful AI error states.
 - Branch feature/v0.4.0-test.4-memory-fix; Ubuntu hosted; giữ toàn bộ dữ liệu/pin/partition/RSA. Không nạp lại thiết bị/account.
