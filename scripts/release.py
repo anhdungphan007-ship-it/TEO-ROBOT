@@ -4,8 +4,8 @@ root=pathlib.Path(__file__).resolve().parents[1];base='https://api.github.com/re
 def request(url,data=None,method=None,kind='application/json'):
  with urllib.request.urlopen(urllib.request.Request(url,data=data,method=method,headers={**headers,'Content-Type':kind}),timeout=120)as r:
   raw=r.read();return json.loads(raw)if raw else None
-marker='<!-- TEO-V040-TEST5 -->';tag='v0.4.0-test.5'
-body=marker+'\n'+(root/'docs/V045.md').read_text()
+marker='<!-- TEO-V040-TEST6 -->';tag='v0.4.0-test.6'
+body=marker+'\n'+(root/'docs/V046.md').read_text()
 # Paginate; never replace any published release or unrelated draft.
 releases=[]
 for page in range(1,21):
@@ -13,7 +13,7 @@ for page in range(1,21):
  if len(batch)<100:break
 else:raise RuntimeError('Too many release pages; no mutation')
 existing=next((r for r in releases if r['tag_name']==tag),None)
-info=dict(tag_name=tag,target_commitish=os.environ['GITHUB_SHA'],name='TÈO v0.4.0-test.5 — NVS-safe USB recovery, boot diagnostics & opt-in voice',prerelease=True,draft=True,body=body)
+info=dict(tag_name=tag,target_commitish=os.environ['GITHUB_SHA'],name='TÈO v0.4.0-test.6 — persistent AI task stack reserved before Wi-Fi',prerelease=True,draft=True,body=body)
 if existing:
  assert existing['draft']and marker in(existing.get('body')or'')and existing['author']['login']=='github-actions[bot]','Do not overwrite old/active releases'
  for a in existing['assets']:request(a['url'],method='DELETE')

@@ -11,6 +11,7 @@
 #include "teo.hpp"
 #include "vehicle_service.hpp"
 #include "hardware_test.hpp"
+#include "xiaozhi_test.hpp"
 #include "auto_ota.hpp"
 #include "esp_flash.h"
 #include <cstdio>
@@ -141,8 +142,9 @@ extern "C" void app_main() {
     }
   }
   cJSON_Delete(schedules);
-  log_event("TÈO 0.4.0-test.5: 4WD GPIO4/5/6/7; TFT12/11/10/9/14; I2S15/16/17");
+  log_event("TÈO 0.4.0-test.6: 4WD GPIO4/5/6/7; TFT12/11/10/9/14; I2S15/16/17");
   lab_load();
+  xiaozhi_reserve_stack();
   network_start();
   vehicle_start();
   auto_ota_start();

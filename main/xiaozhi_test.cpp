@@ -16,6 +16,9 @@
 #include <cstring>
 namespace {
   SemaphoreHandle_t mutex;
+  StackType_t* reserved_stack=nullptr;
+  StaticTask_t* reserved_control=nullptr;
+  TaskHandle_t ai_task=nullptr;
   std::atomic<bool> busy{
     false 
   }
@@ -132,7 +135,7 @@ namespace {
     cJSON_Delete(o);
     return s;
   }
-  void worker(void*){
+  void run_session(){
     log_event("AI task started: internal free="+std::to_string(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))+" largest="+std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
     Settings saved("teo_ai_test");
     Settings legacy("websocket");
@@ -150,7 +153,6 @@ namespace {
       heap_caps_free(audio);
       audio=nullptr;
       busy=false;
-      vTaskDelete(nullptr);
       return;
     }
     std::string headers="Protocol-Version: 1\r\nDevice-Id: "+device+"\r\nClient-Id: "+client+"\r\n";
@@ -264,7 +266,10 @@ namespace {
     audio=nullptr;
     busy=false;
     log_event(ok?"AI test: máy chủ trả văn bản STT thực; không điều khiển motor":"AI test kết thúc; xem trạng thái Dashboard, không giả lập kết quả");
-    vTaskDelete(nullptr);
+    return;
+  }
+  void worker(void*){
+    for(;;){ulTaskNotifyTake(pdTRUE,portMAX_DELAY);run_session();}
   }
   void provision_worker(void*){
     Settings saved("teo_ai_test");
@@ -290,7 +295,7 @@ namespace {
     cJSON_AddNumberToObject(o,"flash_size",16777216);
     auto*app=cJSON_AddObjectToObject(o,"application");
     cJSON_AddStringToObject(app,"name","teo-robot-n16r8");
-    cJSON_AddStringToObject(app,"version","0.4.0.5");
+    cJSON_AddStringToObject(app,"version","0.4.0.6");
     auto*board=cJSON_AddObjectToObject(o,"board");
     cJSON_AddStringToObject(board,"type","teo-s3-n16r8");
     cJSON_AddStringToObject(board,"name","teo-s3-n16r8");
@@ -356,13 +361,24 @@ namespace {
     vTaskDelete(nullptr);
   }
 }
+void xiaozhi_reserve_stack(){
+  if(reserved_stack)return;
+  reserved_stack=(StackType_t*)heap_caps_malloc(32768,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+  reserved_control=(StaticTask_t*)heap_caps_malloc(sizeof(StaticTask_t),MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+  if(!reserved_stack||!reserved_control){heap_caps_free(reserved_stack);heap_caps_free(reserved_control);reserved_stack=nullptr;reserved_control=nullptr;}
+  log_event(reserved_stack?"AI stack32KB reserved before Wi-Fi; internal RAM, persistent task":"AI early stack reserve failed; voice unavailable, no fake connecting state");
+}
 void xiaozhi_test_init(){
   mutex=xSemaphoreCreateMutex();
+  if(reserved_stack&&reserved_control)ai_task=xTaskCreateStatic(worker,"xiaozhi_voice",32768,nullptr,3,reserved_stack,reserved_control);
+  if(!ai_task)message("Không tạo được task AI đã dành sẵn; kiểm tra log khởi động");
 }
 cJSON*xiaozhi_test_status(){
   Lock l;
   auto*o=cJSON_CreateObject();
   cJSON_AddBoolToObject(o,"busy",busy);
+  cJSON_AddBoolToObject(o,"task_ready",ai_task!=nullptr);
+  cJSON_AddNumberToObject(o,"stack_watermark",ai_task?uxTaskGetStackHighWaterMark(ai_task):0);
   cJSON_AddNumberToObject(o,"tls_error",last_tls.load());
   cJSON_AddNumberToObject(o,"http_status",last_http.load());
   cJSON_AddNumberToObject(o,"socket_errno",last_errno.load());
@@ -439,13 +455,11 @@ bool xiaozhi_test_run(const int16_t*pcm,int n,std::string&msg){
     sent=received=0;
     state="Đang kết nối Xiaozhi WSS";
   }
-  if(xTaskCreate(worker,"xiaozhi_test",32768,nullptr,3,nullptr)!=pdPASS){
-    heap_caps_free(audio);
-    audio=nullptr;
-    busy=false;
-    msg="Không tạo được task AI: thiếu khối RAM nội 32KB; free="+std::to_string(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))+" largest="+std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));message(msg);
-    return false;
+  if(!ai_task){
+    heap_caps_free(audio);audio=nullptr;busy=false;
+    msg="Task AI chưa sẵn sàng: không dành được stack lúc boot";message(msg);return false;
   }
+  xTaskNotifyGive(ai_task);
   msg="Đã bắt đầu thử bản ghi INMP441; chờ kết quả máy chủ";
   return true;
 }
