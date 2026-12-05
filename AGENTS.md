@@ -1,3 +1,11 @@
+# Current task: native Xiaozhi VN for existing TEO pins
+- User supplied IOT-AI-VN/xiaozhi-esp32_vietnam and authorized customize/build BIN for current wiring; branch feature/xiaozhi-vn-teo-pins. Pin upstream 137deb6791a93e4571dc6e183d1c0960ed8b22af; patch profile in vn-teo/. Do not replace existing TEO application sources.
+- Build only GitHub-hosted Ubuntu one board with fixed IDF; preserve old releases and private repository. No ASUS, no artifacts, no embedded credentials.
+- Native voice build is separate from TEO Dashboard/motor/map/calendar/AutoOTA. Explain limits; do not claim native firmware preserves those services. Motor GPIO4/5/6/7 remain LOW, no movement tools.
+- Existing TFT12/11/10/9/14, MIC17/15/16, PCM13/18/8 fixed. Disable sample lamp18, SD, touch and unused sensors. Preserve native streaming, use Vietnamese LVGL font.
+- Native assets require USB migration partition: both app slots4MB with original starts0x20000/0x620000, assets2MB0xA20000. Retain nvs0x9000+0x6000 and robot_data0xC20000+0x3E0000 exactly. Package checks actual flasher_args and binary table. Never erase NVS, never offer merged overwrite as data-preserving. Old signed TEO OTA not compatible with migration.
+- Keep TLS/watchdog, prevent generic server firmware auto-install overriding custom GPIO; provisioning remains native at current account server. Data stays on flash but namespaces differ, native Wi-Fi/pairing may need setup. Build != hardware test; do not claim fastest latency without real measurement.
+
 # TEST.6 AI stack fragmentation
 - Actual TEST.5 UI: task needs32768, largest31744 despite free140775. Reserve32KB internal stack before Wi-Fi; persistent static task with notifications, never delete/reallocate per utterance. Keep size/watchdog/TLS/GPIO/NVS.
 - Branch feature/v0.4.0-test.6-ai-stack; Ubuntu; preserve all releases. No claim WSS physical success from CI.
