@@ -18,7 +18,7 @@ void play(const int16_t* pcm,int count,int hz){
  if(!ready||!enabled)return;
  static int current=0;
  if(current!=hz){
-  i2s_channel_disable(tx); i2s_std_clk_config_t clk=I2S_STD_CLK_DEFAULT_CONFIG(hz);
+  i2s_channel_disable(tx); i2s_std_clk_config_t clk=I2S_STD_CLK_DEFAULT_CONFIG(uint32_t(hz));
   auto e=i2s_channel_reconfig_std_clock(tx,&clk); if(e==ESP_OK)e=i2s_channel_enable(tx);
   if(e!=ESP_OK){errors++;return;}current=hz;
  }
