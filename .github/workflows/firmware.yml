@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.4.0-test.5 after hardware-profile software checks
+        description: Publish v0.4.0-test.6 after hardware-profile software checks
         type: boolean
         default: true
       deploy_ota:
