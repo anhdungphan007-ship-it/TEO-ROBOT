@@ -327,7 +327,7 @@ namespace {
     }
     rectangle(0,0,width(),height(),0);
     text(5,5,"TEO",0x07ff,2);
-    text(48,8,"TEST.5",0xffff);
+    text(48,8,"TEST.6",0xffff);
     auto update=auto_ota_display();
     if(!update.empty()){
       text(5,35,update,0xffe0,2);
