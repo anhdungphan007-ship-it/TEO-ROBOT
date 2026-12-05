@@ -11,3 +11,5 @@ bool xiaozhi_discover(cJSON*,std::string&);
 
 bool xiaozhi_busy();
 void xiaozhi_cancel();
+
+void xiaozhi_reserve_stack();
