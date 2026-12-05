@@ -1,3 +1,8 @@
+# Phạm vi TEST.3
+- User yêu cầu kế thừa TEST.2, nhánh feature/v0.4.0-test.3. Ubuntu hosted; sửa/build tới thành công.
+- Cho phép bật PCM5102A I2S1 TX13/18/8, không thay MIC RX0 17/15/16. GPIO khác giữ nguyên.
+- AI voice/TFT Unicode/mạng; giữ TLS, NVS, khóa ký/phân vùng. Wakeword chưa có model thì báo rõ.
+
 # Phạm vi v0.4.0-test.2 — yêu cầu bắt buộc mới
 - Branch feature/v0.4.0-test.2-fix; kế thừa test.1, chỉ Ubuntu GitHub-hosted. Chủ động sửa/build đến thành công; gộp trước build, không đọc/in log toàn bộ.
 - Không đổi GPIO hiện tại hoặc khởi tạo phụ kiện chưa lắp. Ưu tiên TFT non-DMA transfer limit, mic real capture/WAV, Wi-Fi, safe motor, signed AutoOTA.

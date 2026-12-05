@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.4.0-test.2 after hardware-profile software checks
+        description: Publish v0.4.0-test.3 after hardware-profile software checks
         type: boolean
         default: true
       deploy_ota:
@@ -60,6 +60,10 @@ jobs:
           /tmp/ota_policy_test
           g++ -std=c++17 -Wall -Wextra -Werror -I main tests/audio_pcm_test.cpp -o /tmp/audio_pcm_test
           /tmp/audio_pcm_test
+          g++ -std=c++17 -Wall -Wextra -Werror -I main tests/text_layout_test.cpp -o /tmp/text_layout_test
+          /tmp/text_layout_test
+          g++ -std=c++17 -Wall -Wextra -Werror -I main tests/voice_vad_test.cpp -o /tmp/voice_vad_test
+          /tmp/voice_vad_test
           python scripts/check.py
           python tests/hardware_contract_test.py
       - name: Build ESP32-S3 N16R8 hardware test

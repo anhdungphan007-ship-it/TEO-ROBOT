@@ -8,3 +8,6 @@ bool xiaozhi_test_config(cJSON*,std::string&);
 bool xiaozhi_test_run(const int16_t*,int,std::string&);
 
 bool xiaozhi_discover(cJSON*,std::string&);
+
+bool xiaozhi_busy();
+void xiaozhi_cancel();

@@ -6,6 +6,7 @@
 #include "esp_heap_caps.h"
 #include "esp_mac.h"
 #include "opus.h"
+#include "speaker.hpp"
 #include "secure_http.hpp"
 #include "ota_policy.hpp"
 #include "esp_random.h"
@@ -27,6 +28,8 @@ namespace {
   ;
   std::string state="Chưa chạy thử",stt,answer,session,incoming,activation,discovery_url;
   uint32_t sent=0,received=0;
+  std::atomic<bool> tts_done{false},cancelled{false};
+  std::string binary;
   int16_t* audio=nullptr;
   int audio_count=0;
   esp_websocket_client_handle_t ws=nullptr;
@@ -55,14 +58,21 @@ namespace {
       connected=true;
       return;
     }
+    if(id==WEBSOCKET_EVENT_ERROR)log_event("Xiaozhi WSS error; xem HTTP/TLS code trong Serial, không ghi header/token");
     if(id==WEBSOCKET_EVENT_DISCONNECTED||id==WEBSOCKET_EVENT_ERROR){
       connected=false;
       return;
     }
     if(id!=WEBSOCKET_EVENT_DATA)return;
     auto*d=static_cast<esp_websocket_event_data_t*>(data);
+    if(d->op_code==2 || (d->op_code==0&&!binary.empty())){
+      if(d->op_code==2&&d->payload_offset==0)binary.clear();
+      if(d->payload_len>1500||d->data_len<0||binary.size()+d->data_len>1500){binary.clear();return;}
+      binary.append(d->data_ptr,d->data_len);
+      if(d->payload_offset+d->data_len>=d->payload_len&&d->fin){speaker_packet(binary.data(),binary.size());binary.clear();}
+      return;
+    }
     if(d->op_code!=1&&d->op_code!=0)return;
-    // no speaker; discard binary TTS, no DAC initialization
     if(d->op_code==1&&d->payload_offset==0)incoming.clear();
     if(d->payload_len>8192||d->data_len<0||incoming.size()+d->data_len>8192){
       incoming.clear();
@@ -77,12 +87,20 @@ namespace {
       received++;
       if(type=="hello"){
         session=value(o,"session_id");
-        hello=!session.empty();
+        auto*ap=cJSON_GetObjectItem(o,"audio_params");
+        auto*sr=cJSON_GetObjectItem(ap,"sample_rate");
+        auto*ch=cJSON_GetObjectItem(ap,"channels");
+        bool supported=(!cJSON_IsNumber(ch)||ch->valueint==1)&&(value(ap,"format").empty()||value(ap,"format")=="opus");
+        if(cJSON_IsNumber(sr))supported=supported&&speaker_rate(sr->valueint);
+        hello=!session.empty()&&supported;
+        if(!supported)state="Máy chủ trả audio format/rate chưa hỗ trợ";
       }
       else if(type=="stt"){
         stt=value(o,"text").substr(0,1000);
         state="Máy chủ đã trả STT thực";
       }
+      else if(type=="tts"&&value(o,"state")=="start"){speaker_tts(true);state="Đang trả lời";}
+      else if(type=="tts"&&value(o,"state")=="stop"){speaker_tts(false);tts_done=true;}
       else if(type=="tts"&&value(o,"state")=="sentence_start"){
         std::string t=value(o,"text");
         if(answer.size()<3000)answer+=t.substr(0,500)+" ";
@@ -152,6 +170,7 @@ namespace {
       hello=false;
       incoming.clear();
       ws=esp_websocket_client_init(&config);
+      tts_done=false;
       do{
         if(!ws){
           message("Không tạo được WebSocket");
@@ -162,7 +181,7 @@ namespace {
           message("Không khởi động được WebSocket");
           break;
         }
-        for(int t=0;t<100&&!connected;t++)vTaskDelay(pdMS_TO_TICKS(100));
+        for(int t=0;t<100&&!cancelled&&!connected;t++)vTaskDelay(pdMS_TO_TICKS(100));
         if(!connected){
           message("Không kết nối được WSS: kiểm tra Wi-Fi, thời gian TLS, endpoint/token");
           break;
@@ -171,7 +190,7 @@ namespace {
           message("Không gửi được hello");
           break;
         }
-        for(int t=0;t<100&&!hello&&connected;t++)vTaskDelay(pdMS_TO_TICKS(100));
+        for(int t=0;t<100&&!cancelled&&!hello&&connected;t++)vTaskDelay(pdMS_TO_TICKS(100));
         if(!hello){
           message("Máy chủ chưa bắt tay Xiaozhi/session_id; không báo nhận diện thành công");
           break;
@@ -187,11 +206,11 @@ namespace {
           message("Không gửi được listen/start");
           break;
         }
-        message("Đang gửi bản ghi I2S thực bằng Opus; loa tắt");
+        message("Đang gửi giọng nói từ MIC; chờ phản hồi thật");
         int16_t frame[960];
         unsigned char packet[1276];
         bool failed=false;
-        for(int pos=0;pos<audio_count;pos+=960){
+        for(int pos=0;pos<audio_count&&!cancelled;pos+=960){
           memset(frame,0,sizeof(frame));
           memcpy(frame,audio+pos,std::min(960,audio_count-pos)*2);
           int n=opus_encode(encoder,frame,960,packet,sizeof(packet));
@@ -210,10 +229,10 @@ namespace {
           message("Gửi âm thanh thất bại; không xác nhận nhận diện");
           break;
         }
-        for(int t=0;t<200&&connected;t++)vTaskDelay(pdMS_TO_TICKS(100));
+        for(int t=0;t<600&&connected&&!cancelled&&!tts_done;t++)vTaskDelay(pdMS_TO_TICKS(100));
         {
           Lock l;
-          ok=!stt.empty();
+          ok=!stt.empty()||!answer.empty();
           state=ok?"Đã nhận STT thật; xem văn bản máy chủ":"Hết thời gian chờ STT; chưa xác nhận nhận diện";
         }
       }
@@ -228,6 +247,8 @@ namespace {
         ws=nullptr;
       }
       connected=false;
+      speaker_tts(false);
+      if(cancelled||sent>0)break; // never replay a submitted utterance after ambiguous disconnect
       if(!ok&&attempt<2){
         message("Mất kết nối/lượt thử lỗi; đang kết nối lại");
         vTaskDelay(pdMS_TO_TICKS(2000));
@@ -263,7 +284,7 @@ namespace {
     cJSON_AddNumberToObject(o,"flash_size",16777216);
     auto*app=cJSON_AddObjectToObject(o,"application");
     cJSON_AddStringToObject(app,"name","teo-robot-n16r8");
-    cJSON_AddStringToObject(app,"version","0.4.0.2");
+    cJSON_AddStringToObject(app,"version","0.4.0.3");
     auto*board=cJSON_AddObjectToObject(o,"board");
     cJSON_AddStringToObject(board,"type","teo-s3-n16r8");
     cJSON_AddStringToObject(board,"name","teo-s3-n16r8");
@@ -279,6 +300,7 @@ namespace {
       auto*j=cJSON_Parse(response.c_str());
       auto*a=cJSON_GetObjectItem(j,"activation");
       auto*w=cJSON_GetObjectItem(j,"websocket");
+      std::string challenge=value(a,"challenge");
       std::string url=value(w,"url"),token=value(w,"token");
       {
         Lock l;
@@ -299,8 +321,31 @@ namespace {
       }
       message(e!=ESP_OK?"Không lưu được cấu hình cấp phát":!url.empty()?"Máy chủ đã cấp cấu hình WebSocket; nếu có mã ghép, nhập trong tài khoản Tiểu Trí rồi lấy lại cấu hình":"Máy chủ chưa cấp WebSocket; xem mã ghép hoặc xác nhận board được máy chủ hỗ trợ");
       cJSON_Delete(j);
+      if(e==ESP_OK&&!challenge.empty()){
+        // Activation-Version1: upstream Ota::GetActivationPayload sends {} without factory eFuse serial/HMAC.
+        std::string activate=discovery_url+(discovery_url.back()=='/'?"activate":"/activate");
+        for(int tries=0;tries<30;tries++){
+          message("Chờ ghép mã trong tài khoản Tiểu Trí; đang kiểm tra kích hoạt HTTPS");
+          vTaskDelay(pdMS_TO_TICKS(4000));
+          std::string ack;int code=0;
+          if(!secure_json(activate,ack,code,8192,"{}",headers))break;
+          if(code==202)continue;
+          if(code!=200){message("Kích hoạt trả HTTP "+std::to_string(code));break;}
+          std::string updated;int update_status=0;
+          if(secure_json(discovery_url,updated,update_status,32768,body,headers)&&update_status==200){
+            auto*obj=cJSON_Parse(updated.c_str());auto*web=cJSON_GetObjectItem(obj,"websocket");
+            auto endpoint=value(web,"url"),secret=value(web,"token");
+            if(endpoint.rfind("wss://",0)==0&&safe(endpoint,512)&&safe(secret,512)&&endpoint.find_first_of("?#@") == std::string::npos){
+              Settings write("teo_ai_test",true);write.SetString("url",endpoint);write.SetString("token",secret);
+              message("Máy chủ xác nhận kích hoạt và cấp cấu hình WSS; sẵn sàng thử giọng nói");
+            }else message("Kích hoạt HTTP200 nhưng chưa có WSS; máy chủ chỉ MQTT chưa được hỗ trợ trong luồng này");
+            cJSON_Delete(obj);
+          }
+          break;
+        }
+      }
     }
-    else message("Không lấy được cấu hình Xiaozhi HTTPS; kiểm tra Internet/NTP/endpoint và chính sách máy chủ");
+    else message("Cấp phát HTTPS thất bại: HTTP "+std::to_string(status)+"; kiểm tra giờ/DNS/gateway và log TLS");
     busy=false;
     vTaskDelete(nullptr);
   }
@@ -373,6 +418,7 @@ bool xiaozhi_test_run(const int16_t*pcm,int n,std::string&msg){
   }
   memcpy(audio,pcm,n*2);
   audio_count=n;
+  cancelled=false;
   {
     Lock l;
     stt.clear();
@@ -413,3 +459,6 @@ bool xiaozhi_discover(cJSON*o,std::string&msg){
   msg="Đang lấy cấu hình; không tự xóa tài khoản hoặc nạp firmware của máy chủ";
   return true;
 }
+
+bool xiaozhi_busy(){return busy.load();}
+void xiaozhi_cancel(){cancelled=true;speaker_tts(false);}
