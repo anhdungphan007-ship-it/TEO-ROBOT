@@ -6,6 +6,8 @@
 #include "teo.hpp"
 #include <algorithm>
 #include <ctime>
+#include "esp_log.h"
+#include "esp_tls.h"
 #include <strings.h>
 namespace {
   struct Connection{
@@ -27,7 +29,7 @@ namespace {
     return ESP_OK;
   }
   Connection* open(std::string url,int&status,const std::string&post,const std::string&headers){
-    if(time(nullptr)<1704067200)return nullptr;
+    if(time(nullptr)<1704067200){log_event("HTTPS blocked: clock invalid; NTP UDP123/DNS cần kiểm tra, có thể đồng bộ giờ trình duyệt có xác thực");return nullptr;}
     std::string origin=url.substr(0,url.find('/',8));
     for(int redirects=0;redirects<5;redirects++){
       if(!teo_ota::https(url))return nullptr;
@@ -40,7 +42,7 @@ namespace {
       c.disable_auto_redirect=true;
       c.buffer_size=4096;
       c.buffer_size_tx=8192;
-      c.user_agent="TEO-ROBOT/0.4.0-test.2";
+      c.user_agent="TEO-ROBOT/0.4.0-test.3";
       auto*t=new Connection;
       c.user_data=t;
       c.event_handler=event;
@@ -50,7 +52,7 @@ namespace {
         delete t;
         return nullptr;
       }
-      esp_http_client_set_header(h,"Accept","application/vnd.github+json");
+      esp_http_client_set_header(h,"Accept",post.empty()?"application/vnd.github+json":"application/json");
       for(size_t b=0,e;b<headers.size()&&url.substr(0,url.find('/',8))==origin;b=e+2){
         e=headers.find("\r\n",b);
         if(e==std::string::npos)break;
@@ -64,7 +66,10 @@ namespace {
         esp_http_client_set_method(h,HTTP_METHOD_POST);
         esp_http_client_set_header(h,"Content-Type","application/json");
       }
-      if(esp_http_client_open(h,post.size())!=ESP_OK){
+      auto err=esp_http_client_open(h,post.size());
+      if(err!=ESP_OK){
+        int tls_code=0,tls_flags=0; esp_http_client_get_and_clear_last_tls_error(h,&tls_code,&tls_flags);
+        log_event("HTTPS open error="+std::string(esp_err_to_name(err))+" tls="+std::to_string(tls_code)+" verify="+std::to_string(tls_flags)+" errno="+std::to_string(esp_http_client_get_errno(h)));
         delete t;
         return nullptr;
       }
@@ -74,11 +79,13 @@ namespace {
       }
       auto len=esp_http_client_fetch_headers(h);
       if(len<0){
+        log_event("HTTPS fetch headers failed="+std::to_string(len));
         delete t;
         return nullptr;
       }
       status=esp_http_client_get_status_code(h);
       network_note_https(true);
+      log_event("HTTPS verified response status="+std::to_string(status));
       if(status>=300&&status<400&&post.empty()){
         std::string next=t->location;
         delete t;
