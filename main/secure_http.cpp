@@ -8,6 +8,7 @@
 #include <ctime>
 #include "esp_log.h"
 #include "esp_tls.h"
+#include "esp_heap_caps.h"
 #include <strings.h>
 namespace {
   struct Connection{
@@ -42,7 +43,7 @@ namespace {
       c.disable_auto_redirect=true;
       c.buffer_size=4096;
       c.buffer_size_tx=8192;
-      c.user_agent="TEO-ROBOT/0.4.0-test.3";
+      c.user_agent="TEO-ROBOT/0.4.0-test.4";
       auto*t=new Connection;
       c.user_data=t;
       c.event_handler=event;
@@ -69,7 +70,7 @@ namespace {
       auto err=esp_http_client_open(h,post.size());
       if(err!=ESP_OK){
         int tls_code=0,tls_flags=0; esp_http_client_get_and_clear_last_tls_error(h,&tls_code,&tls_flags);
-        log_event("HTTPS open error="+std::string(esp_err_to_name(err))+" tls="+std::to_string(tls_code)+" verify="+std::to_string(tls_flags)+" errno="+std::to_string(esp_http_client_get_errno(h)));
+        log_event("HTTPS open error="+std::string(esp_err_to_name(err))+" tls="+std::to_string(tls_code)+" verify="+std::to_string(tls_flags)+" errno="+std::to_string(esp_http_client_get_errno(h))+" internal_largest="+std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL))+" psram_largest="+std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
         delete t;
         return nullptr;
       }
