@@ -7,6 +7,8 @@
 #include "settings.h"
 #include "mdns.h"
 #include <ctime>
+#include "lwip/netdb.h"
+#include "esp_log.h"
 #include <vector>
 #include "teo.hpp"
 #include <algorithm>
@@ -17,6 +19,12 @@ static std::atomic<bool> connected{
 }
 ;
 static bool ntp_started = false, ready = false;
+static int64_t ntp_retry=0;
+static std::atomic<int> dns_result{-1};
+static void dns_probe(void*) {
+ addrinfo *a=nullptr; dns_result=getaddrinfo("api.tenclass.net",nullptr,nullptr,&a); if(a)freeaddrinfo(a);
+ log_event("DNS Xiaozhi result="+std::to_string(dns_result.load())); vTaskDelete(nullptr);
+}
 static std::atomic<int64_t> next_retry{
   0 
 }
@@ -46,6 +54,8 @@ static void wifi_event(void *, esp_event_base_t base, int32_t id, void *) {
   if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     connected = true;
     attempts = 0;
+    ntp_retry=0;
+    xTaskCreate(dns_probe,"dns_probe",4096,nullptr,1,nullptr);
     log_event("Wi-Fi đã kết nối; AP quản trị vẫn sẵn sàng");
   }
 }
@@ -102,11 +112,17 @@ bool network_configure(const std::string &ssid, const std::string &password) {
   return true;
 }
 void network_maintenance() {
-  if (connected && !ntp_started) {
+  if (connected && (!ntp_started || (time(nullptr)<1704067200 && esp_timer_get_time()>ntp_retry))) {
+    if(ntp_started)esp_sntp_stop();
     esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
-    esp_sntp_setservername(0, "pool.ntp.org");
+    esp_sntp_setservername(0, "time.google.com");
+    esp_sntp_setservername(1, "time.cloudflare.com");
+    esp_sntp_setservername(2, "pool.ntp.org");
+    esp_sntp_set_sync_interval(3600000);
     esp_sntp_init();
     ntp_started = true;
+    ntp_retry=esp_timer_get_time()+120000000;
+    log_event("NTP: bắt đầu/retry 3 máy chủ; TLS vẫn xác thực chứng chỉ");
   }
   if (!connected && next_retry && esp_timer_get_time() >= next_retry) {
     next_retry = esp_timer_get_time()+5000000;
@@ -125,9 +141,18 @@ std::string network_json() {
   esp_netif_get_ip_info(station, &ip);
   char address[20];
   snprintf(address, sizeof(address), IPSTR, IP2STR(&ip.ip));
+  char gateway[20],dns[48];
+  snprintf(gateway,sizeof(gateway),IPSTR,IP2STR(&ip.gw));
+  esp_netif_dns_info_t di{};esp_netif_get_dns_info(station,ESP_NETIF_DNS_MAIN,&di);
+  snprintf(dns,sizeof(dns),IPSTR,IP2STR(&di.ip.u_addr.ip4));
+  cJSON_AddStringToObject(o,"gateway",gateway);
+  cJSON_AddStringToObject(o,"dns",dns);
+  cJSON_AddNumberToObject(o,"dns_probe",dns_result.load());
+  cJSON_AddNumberToObject(o,"unix_time",time(nullptr));
+  cJSON_AddBoolToObject(o,"clock_valid",time(nullptr)>=1704067200);
   cJSON_AddBoolToObject(o,"mdns",mdns_ok);
   cJSON_AddStringToObject(o,"hostname","teo.local");
-  cJSON_AddBoolToObject(o,"ntp",time(nullptr)>=1704067200);
+  cJSON_AddBoolToObject(o,"ntp",esp_sntp_get_sync_status()==SNTP_SYNC_STATUS_COMPLETED);
   cJSON_AddStringToObject(o,"internet",https_time>0&&esp_timer_get_time()/1000-https_time.load()<300000?"HTTPS reachable recently":"not_verified");
   cJSON_AddBoolToObject(o, "connected", up);
   cJSON_AddStringToObject(o, "ssid", up ? (char *)info.ssid : "");
