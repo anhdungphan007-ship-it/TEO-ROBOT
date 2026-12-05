@@ -1,3 +1,7 @@
+# TEST.4 memory fix
+- Kế thừa TEST.3. TLS allocation failure0x7f00 trên robot; fix PSRAM TLS/speaker queue + truthful AI error states.
+- Branch feature/v0.4.0-test.4-memory-fix; Ubuntu hosted; giữ toàn bộ dữ liệu/pin/partition/RSA. Không nạp lại thiết bị/account.
+
 # Phạm vi TEST.3
 - User yêu cầu kế thừa TEST.2, nhánh feature/v0.4.0-test.3. Ubuntu hosted; sửa/build tới thành công.
 - Cho phép bật PCM5102A I2S1 TX13/18/8, không thay MIC RX0 17/15/16. GPIO khác giữ nguyên.
