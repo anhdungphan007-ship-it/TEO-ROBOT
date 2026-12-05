@@ -65,6 +65,7 @@ namespace {
   std::string expression="normal",pattern="face";
   bool dirty=true;
   uint16_t *canvas=nullptr,*previous=nullptr;
+  bool force_flush=true;
   std::atomic<bool> auto_voice{false};
   int16_t *voice_pcm=nullptr;
   int voice_count=0;VoiceVad voice_vad;
@@ -87,8 +88,8 @@ namespace {
   void flush(){
     if(!canvas||!previous)return;
     for(int y=0;y<height();y++)for(int x=0;x<width();){
-      int i=y*width()+x;if(canvas[i]==previous[i]){x++;continue;}
-      int n=1;while(n<32&&x+n<width()&&canvas[i+n]!=previous[i+n])n++;
+      int i=y*width()+x;if(!force_flush&&canvas[i]==previous[i]){x++;continue;}
+      int n=1;while(n<32&&x+n<width()&&(force_flush||canvas[i+n]!=previous[i+n]))n++;
       uint16_t x1=x+xoff,x2=x1+n-1,y1=y+yoff;
       uint8_t a[]={uint8_t(x1>>8),uint8_t(x1),uint8_t(x2>>8),uint8_t(x2)};
       uint8_t b[]={uint8_t(y1>>8),uint8_t(y1),uint8_t(y1>>8),uint8_t(y1)};
@@ -96,6 +97,7 @@ namespace {
       if(!cmd(0x2a,a,4)||!cmd(0x2b,b,4)||!cmd(0x2c,nullptr,0)||!tx(true,pixels,n*2))return;
       std::copy(canvas+i,canvas+i+n,previous+i);x+=n;
     }
+    force_flush=false;
   }
   void unicode_line(int x,int y,const std::vector<uint32_t>&line,uint16_t color){
     for(auto cp:line){const FontGlyph*g=nullptr;for(auto&v:vn_font)if(v.cp==cp){g=&v;break;}
@@ -304,7 +306,7 @@ namespace {
     ;
     static int old_rot=-1,old_x=-1,old_y=-1;
     if(rot!=old_rot||xoff!=old_x||yoff!=old_y){
-      if(previous)std::fill(previous,previous+160*160,0xffff);
+      force_flush=true;
       old_rot=rot;old_x=xoff;old_y=yoff;cmd(0x36,&mad[rot],1);
     }
     if(test!="face"){
@@ -334,7 +336,7 @@ namespace {
     bool ai_busy=cJSON_IsTrue(cJSON_GetObjectItem(ai,"busy"));
     cJSON_Delete(ai);
     if(!content.empty()||!question.empty()||auto_voice||ai_busy){
-      std::string body=content.empty()?question:content;
+      std::string body=question.empty()?content:"Bạn: "+question+(content.empty()?"":"\nTèo: "+content);
       if(body.empty())body=ai_busy?"Đang lắng nghe và suy nghĩ...":"Hãy nói với Tèo";
       static std::string last;static int64_t page_start=0;
       if(last!=body){last=body;page_start=esp_timer_get_time();}
@@ -617,11 +619,12 @@ namespace {
       else if(action=="speaker") {ok=speaker_control(o);message=ok?"Đã gửi cấu hình/test I2S; nghe loa để xác nhận":"I2S TX lỗi hoặc cấu hình sai";}
       else if(action=="auto_voice"){
         auto*v=cJSON_GetObjectItem(o,"enabled");
-        if(cJSON_IsBool(v)){
+        auto*status=xiaozhi_test_status();bool configured=cJSON_IsTrue(cJSON_GetObjectItem(status,"configured"));cJSON_Delete(status);
+        if(cJSON_IsBool(v)&&(!cJSON_IsTrue(v)||(configured&&mic_ready&&voice_pcm&&network_sta_connected()))){
           auto_voice=cJSON_IsTrue(v);vehicle_stop_all("voice_mode_locked");
           if(!auto_voice)xiaozhi_cancel();
           ok=true;message=auto_voice?"Nghe tự động theo VAD; không có wake word; motor khóa":"Đã dừng hội thoại tự động";
-        }
+        }else message="Cần MIC sẵn sàng, Wi-Fi STA và cấu hình WSS trước khi bật nghe";
       }
       else if(action.rfind("ota_",0)==0){
         auto_voice=false;xiaozhi_cancel();
