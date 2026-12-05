@@ -3,6 +3,7 @@
 #include "driver/i2s_std.h"
 #include "opus.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include <atomic>
 #include <algorithm>
 #include <cmath>
@@ -56,7 +57,14 @@ void worker(void*){
  }
 }
 }
-void speaker_init(){queue=xQueueCreate(32,sizeof(Packet));if(!queue||xTaskCreate(worker,"speaker_tx",24576,nullptr,3,nullptr)!=pdPASS)log_event("PCM5102A: không tạo được queue/task");}
+void speaker_init(){
+ // Queue payload is copied by CPU, not DMA. Keep its 48KB in PSRAM; queue control/stacks stay internal.
+ auto*storage=(uint8_t*)heap_caps_malloc(32*sizeof(Packet),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ auto*control=(StaticQueue_t*)heap_caps_malloc(sizeof(StaticQueue_t),MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+ if(storage&&control)queue=xQueueCreateStatic(32,sizeof(Packet),storage,control);
+ if(!queue){heap_caps_free(storage);heap_caps_free(control);log_event("PCM5102A: thiếu PSRAM/control queue; loa vô hiệu hóa");return;}
+ if(xTaskCreate(worker,"speaker_tx",24576,nullptr,3,nullptr)!=pdPASS){vQueueDelete(queue);queue=nullptr;heap_caps_free(storage);heap_caps_free(control);log_event("PCM5102A: không tạo được task loa; các dịch vụ khác tiếp tục");}
+}
 bool speaker_packet(const char*p,size_t n){if(!queue||n==0||n>1500)return false;Packet b{};b.n=n;memcpy(b.data,p,n);if(xQueueSend(queue,&b,0)!=pdTRUE){errors++;return false;}return true;}
 bool speaker_rate(int hz){if(hz!=8000&&hz!=12000&&hz!=16000&&hz!=24000&&hz!=48000)return false;rate=hz;return true;}
 bool speaker_active(){return tts||tone||(queue&&uxQueueMessagesWaiting(queue)>0)||esp_timer_get_time()-last_play.load()<700000;}
