@@ -1,3 +1,7 @@
+# TEST.6 AI stack fragmentation
+- Actual TEST.5 UI: task needs32768, largest31744 despite free140775. Reserve32KB internal stack before Wi-Fi; persistent static task with notifications, never delete/reallocate per utterance. Keep size/watchdog/TLS/GPIO/NVS.
+- Branch feature/v0.4.0-test.6-ai-stack; Ubuntu; preserve all releases. No claim WSS physical success from CI.
+
 # TEST.5 recovery and voice
 - Kế thừa TEST.4, feature/v0.4.0-test.5; Ubuntu hosted. So sánh release binaries/headers, không suy đoán nguyên nhân ROM chỉ từ MD5 hoặc tăng watchdog.
 - Không xóa NVS; sparse recovery chỉ app/otadata, bootloader tùy chọn nếu cần thực sự; kiểm tra partition/RSA/DIO/16MB/PSRAM.
