@@ -28,6 +28,7 @@ namespace {
   ;
   std::string state="Chưa chạy thử",stt,answer,session,incoming,activation,discovery_url;
   uint32_t sent=0,received=0;
+  std::atomic<int> last_tls{0},last_http{0},last_errno{0};
   std::atomic<bool> tts_done{false},cancelled{false};
   std::string binary;
   int16_t* audio=nullptr;
@@ -43,8 +44,8 @@ namespace {
   }
   ;
   void message(const std::string&s){
-    Lock l;
-    state=s;
+    {Lock l;state=s;}
+    log_event("Xiaozhi: "+s);
   }
   std::string value(cJSON*o,const char*k){
     auto*v=cJSON_GetObjectItem(o,k);
@@ -58,7 +59,11 @@ namespace {
       connected=true;
       return;
     }
-    if(id==WEBSOCKET_EVENT_ERROR)log_event("Xiaozhi WSS error; xem HTTP/TLS code trong Serial, không ghi header/token");
+    if(id==WEBSOCKET_EVENT_ERROR){
+      auto*d=static_cast<esp_websocket_event_data_t*>(data);
+      if(d){last_tls=d->error_handle.esp_tls_stack_err;last_http=d->error_handle.esp_ws_handshake_status_code;last_errno=d->error_handle.esp_transport_sock_errno;}
+      log_event("Xiaozhi WSS error TLS="+std::to_string(last_tls.load())+" HTTP="+std::to_string(last_http.load())+" errno="+std::to_string(last_errno.load()));
+    }
     if(id==WEBSOCKET_EVENT_DISCONNECTED||id==WEBSOCKET_EVENT_ERROR){
       connected=false;
       return;
@@ -128,6 +133,7 @@ namespace {
     return s;
   }
   void worker(void*){
+    log_event("AI task started: internal free="+std::to_string(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))+" largest="+std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
     Settings saved("teo_ai_test");
     Settings legacy("websocket");
     std::string url=saved.GetString("url",legacy.GetString("url")),token=saved.GetString("token",legacy.GetString("token")),device=saved.GetString("device"),client=saved.GetString("client");
@@ -183,7 +189,7 @@ namespace {
         }
         for(int t=0;t<100&&!cancelled&&!connected;t++)vTaskDelay(pdMS_TO_TICKS(100));
         if(!connected){
-          message("Không kết nối được WSS: kiểm tra Wi-Fi, thời gian TLS, endpoint/token");
+          message("WSS thất bại: TLS="+std::to_string(last_tls.load())+" HTTP="+std::to_string(last_http.load())+" errno="+std::to_string(last_errno.load()));
           break;
         }
         if(!send(R"({"type":"hello","version":1,"transport":"websocket","features":{"mcp":false},"audio_params":{"format":"opus","sample_rate":16000,"channels":1,"frame_duration":60}})")){
@@ -284,7 +290,7 @@ namespace {
     cJSON_AddNumberToObject(o,"flash_size",16777216);
     auto*app=cJSON_AddObjectToObject(o,"application");
     cJSON_AddStringToObject(app,"name","teo-robot-n16r8");
-    cJSON_AddStringToObject(app,"version","0.4.0.3");
+    cJSON_AddStringToObject(app,"version","0.4.0.4");
     auto*board=cJSON_AddObjectToObject(o,"board");
     cJSON_AddStringToObject(board,"type","teo-s3-n16r8");
     cJSON_AddStringToObject(board,"name","teo-s3-n16r8");
@@ -357,6 +363,13 @@ cJSON*xiaozhi_test_status(){
   Lock l;
   auto*o=cJSON_CreateObject();
   cJSON_AddBoolToObject(o,"busy",busy);
+  cJSON_AddNumberToObject(o,"tls_error",last_tls.load());
+  cJSON_AddNumberToObject(o,"http_status",last_http.load());
+  cJSON_AddNumberToObject(o,"socket_errno",last_errno.load());
+  cJSON_AddNumberToObject(o,"internal_free",heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+  cJSON_AddNumberToObject(o,"internal_largest",heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  cJSON_AddNumberToObject(o,"psram_free",heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+  cJSON_AddNumberToObject(o,"psram_largest",heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
   cJSON_AddBoolToObject(o,"connected",connected);
   cJSON_AddBoolToObject(o,"hello",hello);
   cJSON_AddStringToObject(o,"state",state.c_str());
@@ -407,18 +420,18 @@ bool xiaozhi_test_run(const int16_t*pcm,int n,std::string&msg){
   auto url=saved.GetString("url",legacy.GetString("url"));
   if(url.rfind("wss://",0)!=0||n<16000){
     busy=false;
-    msg="Cần cấu hình WSS và ghi WAV ít nhất 1 giây trước";
+    msg="Cần cấu hình WSS và ghi WAV ít nhất 1 giây trước";message(msg);
     return false;
   }
   audio=(int16_t*)heap_caps_malloc(n*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   if(!audio){
     busy=false;
-    msg="Thiếu PSRAM";
+    msg="Thiếu PSRAM để sao chép bản ghi";message(msg);
     return false;
   }
   memcpy(audio,pcm,n*2);
   audio_count=n;
-  cancelled=false;
+  cancelled=false;last_tls=last_http=last_errno=0;
   {
     Lock l;
     stt.clear();
@@ -430,7 +443,7 @@ bool xiaozhi_test_run(const int16_t*pcm,int n,std::string&msg){
     heap_caps_free(audio);
     audio=nullptr;
     busy=false;
-    msg="Không tạo được task AI";
+    msg="Không tạo được task AI: thiếu khối RAM nội 32KB; free="+std::to_string(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))+" largest="+std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));message(msg);
     return false;
   }
   msg="Đã bắt đầu thử bản ghi INMP441; chờ kết quả máy chủ";
@@ -453,7 +466,7 @@ bool xiaozhi_discover(cJSON*o,std::string&msg){
   message("Đang yêu cầu cấu hình/mã kích hoạt từ máy chủ Xiaozhi");
   if(xTaskCreate(provision_worker,"ai_provision",8192,nullptr,2,nullptr)!=pdPASS){
     busy=false;
-    msg="Không tạo được task cấp phát";
+    msg="Không tạo được task cấp phát: thiếu RAM nội";message(msg);
     return false;
   }
   msg="Đang lấy cấu hình; không tự xóa tài khoản hoặc nạp firmware của máy chủ";

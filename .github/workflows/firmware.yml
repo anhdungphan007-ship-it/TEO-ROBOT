@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v0.4.0-test.3 after hardware-profile software checks
+        description: Publish v0.4.0-test.4 after hardware-profile software checks
         type: boolean
         default: true
       deploy_ota:
@@ -66,6 +66,7 @@ jobs:
           /tmp/voice_vad_test
           python scripts/check.py
           python tests/hardware_contract_test.py
+          python tests/memory_contract_test.py
       - name: Build ESP32-S3 N16R8 hardware test
         shell: bash
         run: |
