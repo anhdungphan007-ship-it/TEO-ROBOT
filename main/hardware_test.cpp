@@ -3,6 +3,10 @@
 #include "xiaozhi_test.hpp"
 #include "auto_ota.hpp"
 #include "audio_pcm.hpp"
+#include "speaker.hpp"
+#include "text_layout.hpp"
+#include "voice_vad.hpp"
+#include <sys/time.h>
 #include "hardware_map.hpp"
 #include "ota_policy.hpp"
 #include "esp_flash.h"
@@ -60,6 +64,46 @@ namespace {
   constexpr int record_capacity=16000*5;
   std::string expression="normal",pattern="face";
   bool dirty=true;
+  uint16_t *canvas=nullptr,*previous=nullptr;
+  std::atomic<bool> auto_voice{false};
+  int16_t *voice_pcm=nullptr;
+  int voice_count=0;VoiceVad voice_vad;
+  int64_t next_voice=0;
+  int width(); int height(); bool rectangle(int,int,int,int,uint16_t); bool cmd(uint8_t,const uint8_t*,size_t); bool tx(bool,const void*,size_t);
+  void voice_feed(const int16_t*pcm,int n,int level){
+    if(!auto_voice||!voice_pcm||xiaozhi_busy()||speaker_active()||!network_sta_connected()||!auto_ota_display().empty()){
+      voice_count=0;voice_vad.reset();return;
+    }
+    if(esp_timer_get_time()<next_voice)return;
+    if(!voice_count&&level<180)return;
+    int take=std::min(n,record_capacity-voice_count);
+    memcpy(voice_pcm+voice_count,pcm,take*2);voice_count+=take;
+    int decision=voice_vad.feed(take,level,false);
+    if(decision){
+      if(decision>0){std::string msg;vehicle_stop_all("auto_voice_locked");xiaozhi_test_run(voice_pcm,voice_count,msg);}
+      voice_count=0;voice_vad.reset();next_voice=esp_timer_get_time()+1000000;
+    }
+  }
+  void flush(){
+    if(!canvas||!previous)return;
+    for(int y=0;y<height();y++)for(int x=0;x<width();){
+      int i=y*width()+x;if(canvas[i]==previous[i]){x++;continue;}
+      int n=1;while(n<32&&x+n<width()&&canvas[i+n]!=previous[i+n])n++;
+      uint16_t x1=x+xoff,x2=x1+n-1,y1=y+yoff;
+      uint8_t a[]={uint8_t(x1>>8),uint8_t(x1),uint8_t(x2>>8),uint8_t(x2)};
+      uint8_t b[]={uint8_t(y1>>8),uint8_t(y1),uint8_t(y1>>8),uint8_t(y1)};
+      uint16_t pixels[32];for(int j=0;j<n;j++)pixels[j]=uint16_t((canvas[i+j]>>8)|(canvas[i+j]<<8));
+      if(!cmd(0x2a,a,4)||!cmd(0x2b,b,4)||!cmd(0x2c,nullptr,0)||!tx(true,pixels,n*2))return;
+      std::copy(canvas+i,canvas+i+n,previous+i);x+=n;
+    }
+  }
+  void unicode_line(int x,int y,const std::vector<uint32_t>&line,uint16_t color){
+    for(auto cp:line){const FontGlyph*g=nullptr;for(auto&v:vn_font)if(v.cp==cp){g=&v;break;}
+      if(!g){for(auto&v:vn_font)if(v.cp=='?'){g=&v;break;}}
+      if(g)for(int yy=0;yy<15;yy++)for(int xx=0;xx<10;xx++)if(g->rows[yy]&(1<<xx))rectangle(x+xx,y+yy,1,1,color);
+      x+=10;
+    }
+  }
   struct Lock{
     Lock(){
       xSemaphoreTake(guard,portMAX_DELAY);
@@ -99,19 +143,8 @@ namespace {
     if(w<=0||h<=0||x<0||y<0||x>=width()||y>=height())return true;
     w=std::min(w,width()-x);
     h=std::min(h,height()-y);
-    uint16_t x1=x+xoff,x2=x1+w-1,y1=y+yoff,y2=y1+h-1;
-    uint8_t a[]={
-      uint8_t(x1>>8),uint8_t(x1),uint8_t(x2>>8),uint8_t(x2) 
-    }
-    ;
-    uint8_t b[]={
-      uint8_t(y1>>8),uint8_t(y1),uint8_t(y2>>8),uint8_t(y2) 
-    }
-    ;
-    if(!cmd(0x2a,a,4)||!cmd(0x2b,b,4)||!cmd(0x2c))return false;
-    uint16_t pixels[32];
-    std::fill(std::begin(pixels),std::end(pixels),uint16_t((color>>8)|(color<<8)));
-    for(int count=w*h;count>0;count-=32)if(!tx(true,pixels,std::min(count,32)*2))return false;
+    if(!canvas)return false;
+    for(int yy=y;yy<y+h;yy++)std::fill(canvas+yy*width()+x,canvas+yy*width()+x+w,color);
     return true;
   }
   // Tiny bitmap font, only known display labels/IP. UTF-8 responses stay in Dashboard.
@@ -269,7 +302,11 @@ namespace {
       0xc8,0xa8,0x08,0x68 
     }
     ;
-    cmd(0x36,&mad[rot],1);
+    static int old_rot=-1,old_x=-1,old_y=-1;
+    if(rot!=old_rot||xoff!=old_x||yoff!=old_y){
+      if(previous)std::fill(previous,previous+160*160,0xffff);
+      old_rot=rot;old_x=xoff;old_y=yoff;cmd(0x36,&mad[rot],1);
+    }
     if(test!="face"){
       uint16_t color=test=="red"?0xf800:test=="green"?0x07e0:test=="blue"?0x001f:test=="white"?0xffff:0;
       rectangle(0,0,width(),height(),color);
@@ -285,10 +322,28 @@ namespace {
     }
     rectangle(0,0,width(),height(),0);
     text(5,5,"TEO",0x07ff,2);
-    text(48,8,"TEST.2",0xffff);
+    text(48,8,"TEST.3",0xffff);
     auto update=auto_ota_display();
     if(!update.empty()){
       text(5,35,update,0xffe0,2);
+      return;
+    }
+    auto*ai=xiaozhi_test_status();
+    auto val=[&](const char*k){auto*v=cJSON_GetObjectItem(ai,k);return std::string(cJSON_IsString(v)?v->valuestring:"");};
+    std::string content=val("answer"),question=val("stt"),ai_state=val("state");
+    bool ai_busy=cJSON_IsTrue(cJSON_GetObjectItem(ai,"busy"));
+    cJSON_Delete(ai);
+    if(!content.empty()||!question.empty()||auto_voice||ai_busy){
+      std::string body=content.empty()?question:content;
+      if(body.empty())body=ai_busy?"Đang lắng nghe và suy nghĩ...":"Hãy nói với Tèo";
+      static std::string last;static int64_t page_start=0;
+      if(last!=body){last=body;page_start=esp_timer_get_time();}
+      auto lines=vn_wrap(body,(width()-8)/10);
+      int per=std::max(1,(height()-56)/15),pages=(lines.size()+per-1)/per;
+      int page=((esp_timer_get_time()-page_start)/6000000)%std::max(1,pages);
+      text(4,23,speaker_active()?"SPEAKING":ai_busy?"THINKING":auto_voice?"LISTENING":"READY",0x07e0);
+      for(int i=0;i<per&&page*per+i<int(lines.size());i++)unicode_line(4,40+15*i,lines[page*per+i],0xffff);
+      text(4,height()-12,std::to_string(page+1)+"/"+std::to_string(pages),0x07ff);
       return;
     }
     int cx=width()/2,cy=height()/2-8;
@@ -373,15 +428,20 @@ namespace {
       panel_ready=e==ESP_OK;
     }
     log_event(e==ESP_OK?"TFT: gửi khởi tạo ST7735 RGB565; cần quan sát panel thực":"TFT: lỗi SPI; các dịch vụ khác tiếp tục");
+    canvas=(uint16_t*)heap_caps_calloc(160*160,2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    previous=(uint16_t*)heap_caps_malloc(160*160*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(!canvas||!previous){log_event("TFT framebuffer: thiếu PSRAM");vTaskDelete(nullptr);return;}
+    std::fill(previous,previous+160*160,0xffff);
     int count=0;
     for(;;){
       bool render;
       {
         Lock l;
-        render=panel_ready&&(dirty||++count>=10);
+        render=panel_ready&&(dirty||++count>=2);
       }
       if(render){
         draw();
+        flush();
         count=0;
       }
       vTaskDelay(pdMS_TO_TICKS(200));
@@ -467,6 +527,7 @@ namespace {
           if(record_samples>=record_capacity)recording=false;
         }
       }
+      voice_feed(pcm,cnt,int(std::sqrt(sum/cnt)));
     }
   }
   esp_err_t reply(httpd_req_t* r,cJSON* o){
@@ -513,7 +574,8 @@ namespace {
       cJSON_AddBoolToObject(o,"recording",recording);
       cJSON_AddNumberToObject(o,"record_samples",record_samples);
       cJSON_AddNumberToObject(o,"sample_rate",16000);
-      cJSON_AddStringToObject(o,"speaker","disabled_not_installed");
+      cJSON_AddItemToObject(o,"speaker",speaker_status());
+      cJSON_AddBoolToObject(o,"auto_voice",auto_voice.load());
       cJSON_AddItemToObject(o,"ai",xiaozhi_test_status());
     }
     cJSON_AddItemToObject(o,"ota",auto_ota_status());
@@ -546,7 +608,23 @@ namespace {
     std::string message="Thông số không hợp lệ";
     {
       Lock l;
-      if(action.rfind("ota_",0)==0){
+      if(action=="clock_sync"){
+        auto*v=cJSON_GetObjectItem(o,"unix_time");
+        if(cJSON_IsNumber(v)&&v->valuedouble>=1767225600&&v->valuedouble<=4102444800){
+          timeval tv{time_t(v->valuedouble),0};ok=settimeofday(&tv,nullptr)==0;message="Giờ do người dùng/trình duyệt cung cấp; TLS vẫn kiểm chứng CA/hostname/date";
+        }
+      }
+      else if(action=="speaker") {ok=speaker_control(o);message=ok?"Đã gửi cấu hình/test I2S; nghe loa để xác nhận":"I2S TX lỗi hoặc cấu hình sai";}
+      else if(action=="auto_voice"){
+        auto*v=cJSON_GetObjectItem(o,"enabled");
+        if(cJSON_IsBool(v)){
+          auto_voice=cJSON_IsTrue(v);vehicle_stop_all("voice_mode_locked");
+          if(!auto_voice)xiaozhi_cancel();
+          ok=true;message=auto_voice?"Nghe tự động theo VAD; không có wake word; motor khóa":"Đã dừng hội thoại tự động";
+        }
+      }
+      else if(action.rfind("ota_",0)==0){
+        auto_voice=false;xiaozhi_cancel();
         ok=auto_ota_control(o,message);
       }
       else if(action=="ai_discover"){
@@ -665,7 +743,7 @@ namespace {
     cJSON_AddItemToObject(o,"hardware",h);
     auto*d=cJSON_AddObjectToObject(o,"not_installed");
     for(auto k:{
-      "pcm5102a_gpio13_18_8","servo_gpio40","hcsr04_gpio38_39","funduino_gpio1_2_41" 
+      "servo_gpio40","hcsr04_gpio38_39","funduino_gpio1_2_41" 
     }
     )cJSON_AddStringToObject(d,k,"disabled");
     cJSON_AddStringToObject(o,"motor_power","not_measured; test supply voltage and L298N voltage drop physically");
@@ -681,9 +759,11 @@ namespace {
 void hardware_start(){
   guard=xSemaphoreCreateMutex();
   xiaozhi_test_init();
+  speaker_init();
+  voice_pcm=(int16_t*)heap_caps_malloc(record_capacity*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   recording_data=(int16_t*)heap_caps_malloc(record_capacity*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   if(!recording_data)log_event("MIC: thiếu PSRAM cho WAV; vẫn thử mức âm");
-  if(xTaskCreate(display_task,"tft_test",4096,nullptr,2,nullptr)!=pdPASS)log_event("TFT task không tạo được");
+  if(xTaskCreate(display_task,"tft_test",8192,nullptr,2,nullptr)!=pdPASS)log_event("TFT task không tạo được");
   if(xTaskCreate(mic_task,"i2s_rx_test",6144,nullptr,4,nullptr)!=pdPASS)log_event("MIC task không tạo được");
 }
 void hardware_register(httpd_handle_t s){
