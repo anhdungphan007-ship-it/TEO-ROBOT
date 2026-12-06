@@ -24,6 +24,11 @@ jobs:
           ref: 137deb6791a93e4571dc6e183d1c0960ed8b22af
           path: vn
           submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: lvgl/lvgl
+          ref: c033a98afddd65aaafeebea625382a94020fe4a7
+          path: vn/components/lvgl__lvgl
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
