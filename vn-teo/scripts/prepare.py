@@ -7,6 +7,12 @@ assert sha=='137deb6791a93e4571dc6e183d1c0960ed8b22af'
 def edit(path,old,new,count=1):
  p=vn/path;s=p.read_text();assert s.count(old)>=count,(path,old);p.write_text(s.replace(old,new,count))
 board='main/boards/bread-compact-wifi-lcd'
+# Registry resolution mixed newer LVGL headers with the expected 9.3 API.
+# Use one local source checkout pinned to the official 9.3.0 commit.
+lvgl=vn/'components/lvgl__lvgl'
+assert subprocess.check_output(['git','-C',str(lvgl),'rev-parse','HEAD'],text=True).strip()=='c033a98afddd65aaafeebea625382a94020fe4a7'
+assert 'void lv_image_cache_resize(uint32_t new_size, bool evict_now);' in (lvgl/'src/misc/cache/instance/lv_image_cache.h').read_text()
+edit('main/idf_component.yml','  lvgl/lvgl: ~9.3.0','  lvgl/lvgl:\n    version: "==9.3.0"\n    override_path: "../components/lvgl__lvgl"')
 shutil.copy(root/'profile/config.h',vn/board/'config.h')
 shutil.copy(root/'profile/partitions.csv',vn/'partitions/teo-vn16m.csv')
 shutil.copy(root/'profile/sdkconfig.teo',vn/'sdkconfig.teo')
