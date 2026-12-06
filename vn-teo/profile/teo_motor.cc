@@ -46,7 +46,7 @@ void Init(){
     ESP_LOGI("TeoMotor", "PSRAM bytes=%u internal free=%u largest=%u", static_cast<unsigned>(esp_psram_get_size()), static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)), static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)));
 #endif
     Settings s("teo_motor_v11",false);
-    engine.trim_left=std::clamp(s.GetInt("trim_left",100),50,100);engine.trim_right=std::clamp(s.GetInt("trim_right",100),50,100);
+    engine.trim_left=std::clamp<int>(s.GetInt("trim_left",100),50,100);engine.trim_right=std::clamp<int>(s.GetInt("trim_right",100),50,100);
     engine.invert_left=s.GetInt("invert_left",0)!=0;engine.invert_right=s.GetInt("invert_right",0)!=0;
     ledc_timer_config_t t={};t.speed_mode=LEDC_LOW_SPEED_MODE;t.duty_resolution=LEDC_TIMER_10_BIT;t.timer_num=LEDC_TIMER_0;t.freq_hz=15000;t.clk_cfg=LEDC_AUTO_CLK;
     esp_err_t err=ledc_timer_config(&t);

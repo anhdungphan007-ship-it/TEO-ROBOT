@@ -27,7 +27,7 @@ constexpr int WIFI_EVENT_STA_DISCONNECTED=1,IP_EVENT_STA_LOST_IP=2;
 inline int esp_event_handler_register(const char*,int,void(*)(void*,const char*,int32_t,void*),void*){return 0;}
 inline const char*esp_err_to_name(int){return "test error";}
 #define ESP_LOGE(...) ((void)0)
-class Settings{public:Settings(const char*,bool){}int GetInt(const char*,int d){return d;}};
+class Settings{public:Settings(const char*,bool){}long GetInt(const char*,int d){return d;}};
 using ReturnValue=std::string;
 struct TestProperty {std::string text;template<typename T>T value()const{return text;}};
 struct PropertyList{TestProperty p;const TestProperty&operator[](const char*)const{return p;}};
