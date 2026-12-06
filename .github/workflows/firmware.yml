@@ -40,7 +40,9 @@ jobs:
         working-directory: vn
         run: |
           . "$IDF_PATH/export.sh"
-          idf.py -DIDF_TARGET=esp32s3 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.teo" build
+          idf.py -DIDF_TARGET=esp32s3 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.teo" reconfigure
+          ninja -C build esp-idf/main/CMakeFiles/__idf_main.dir/application.cc.obj esp-idf/main/CMakeFiles/__idf_main.dir/display/lcd_display.cc.obj
+          idf.py build
           idf.py size
       - name: Verify real partition offsets and package without NVS
         shell: bash
