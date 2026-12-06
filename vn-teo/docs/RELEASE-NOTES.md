@@ -12,6 +12,8 @@ Nguồn native streaming: https://github.com/IOT-AI-VN/xiaozhi-esp32_vietnam t�
 ## Sửa lỗi build
 Lần build đầu dừng ở `lv_image_cache_resize`: mã LCD dùng API LVGL9.3 nhưng dependency resolution đã trộn thêm LVGL9.6. Ghim duy nhất source LVGL9.3.0 official commit c033a98afddd65aaafeebea625382a94020fe4a7 bằng local override; giữ nguyên API và kiểm tra nguồn trước build. Không thay GPIO hoặc tăng watchdog để che lỗi.
 
+Lượt kế tiếp đã qua LVGL và phát hiện ba lỗi upstream ở application.cc: `AudioStreamPacket` phải dùng `payload.size()`, âm báo `OGG_NOTIFY` không tồn tại, và `SendText` là protected. Đã sửa bằng API wrapper gửi JSON, âm báo có sẵn và snapshot boolean trước callback bất đồng bộ để tránh giữ con trỏ JSON hết hạn.
+
 ## Phạm vi
 Đây là firmware giọng nói Xiaozhi Việt Nam thay thế bản test giọng nói TÈO, **không kèm Dashboard/motor/bản đồ/lịch/Auto OTA GitHub TÈO**. Dữ liệu cũ được giữ ở flash để khôi phục bằng sparse firmware tương ứng.
 
