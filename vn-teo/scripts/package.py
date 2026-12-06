@@ -68,6 +68,7 @@ report['hardware_tested']=False
 report['http_ota_disabled_after_upgrade']=True
 report['upgrade_from_v1_native_http_uploader_layout_compatible']=False
 report['full_bin_factory_only']=True
+report['nvs_preservation_scope']='Sparse USB migration and app OTA only; factory merged BIN overwrites NVS padding'
 migration=[{'offset':hex(addr),'file':appname}for addr in [0x20000,0x620000]]
 migration.insert(0,{'offset':'0x0','file':'bootloader.bin'})
 if not report['assets_identical_to_v1']:migration.append({'offset':'0xa20000','file':'assets.bin'})

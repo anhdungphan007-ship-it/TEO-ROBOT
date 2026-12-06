@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 namespace TeoAudio {
+void ObserveStt(const std::string& text);
+void AuthorizeSerialTest(int kind);
 void Tick();
 void Init();
 void RegisterTools();

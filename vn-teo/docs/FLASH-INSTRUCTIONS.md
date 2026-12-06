@@ -28,6 +28,7 @@ Không ghi NVS `0x9000+0x6000`, robot_data `0xC20000+0x3E0000`. Bảng phân vù
 
 - Lần đầu để motor tắt. Xác nhận v1.1.1, Wi-Fi cũ, Xiaozhi cũ, tiếng Việt, TFT. Không đổi máy chủ hoặc tài khoản.
 - Xem Serial: RMS, Peak, clipping, noise_est, RXerr, TXerr, TXbytes mỗi5giây khi có tín hiệu. Gain mặc định1x; v1.1.0 dùng dịch phải12, v1.1.1 dùng16 để bỏ khuếch đại ngầm16x. Nếu quá nhỏ, chỉnh gain dựa trên phép đo, không mặc định đẩy lên.
+- Nếu MIC nhận sai và khó ra lệnh, nhập `TEO_MIC_TEST` qua Serial để yêu cầu thu WAV; hoặc `TEO_DAC_TEST 440` / `TEO_DAC_TEST 1000` để phát tone. Chế độ chẩn đoán không tự bật; cần STT yêu cầu mới hoặc lệnh USB Serial.
 - Yêu cầu “kiểm tra micro/thu WAV”: thu tối đa5giây PCM16 mono16k, khóa motor, tạm dừng hội thoại. Đây chỉ là chế độ chẩn đoán, hội thoại thường vẫn streaming Opus. Tệp không được gửi lên AI.
 - Lấy khóa tải một lần tại Serial và tải cục bộ trong60giây: `curl -H 'X-TEO-Diagnostic: KEY-TU-SERIAL' http://IP-ROBOT:8089/mic.wav -o mic.wav`. HTTP chỉ dùng chẩn đoán LAN theo yêu cầu; khóa không gửi trong MCP, không có API liệt kê/đọc NVS. Không bật test khi không cần, không chia sẻ WAV riêng tư.
 - Thu hai mẫu cùng câu, khoảng15–20cm và50–80cm, loa tắt; nghe WAV xem méo, cắt chữ, nhiễu, âm lượng. Chưa có mẫu thật để kết luận nhận diện đã tốt.

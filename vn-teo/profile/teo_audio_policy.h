@@ -3,7 +3,15 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include "teo_motor_policy.h"
 namespace teo_audio {
+inline int TestRequest(const std::string& raw){
+ auto s=teo::Normalize(raw);
+ for(auto phrase:{"kiểm tra mic","kiểm tra micro","kiểm tra microphone","thu wav","bắt đầu thu wav","thu âm kiểm tra"})if(s==phrase)return 1;
+ for(auto phrase:{"kiểm tra loa","kiểm tra dac","test loa","kiểm tra loa 440hz","kiểm tra loa 1000hz","phát tone 440hz","phát tone 1000hz"})if(s==phrase)return 2;
+ return 0;
+}
+
 inline int16_t Pcm32(int32_t raw,int gain100=100){
     // INMP441 signed 24-bit data is MSB aligned in a 32-bit Philips slot.
     const int64_t value=static_cast<int64_t>(raw>>16)*std::clamp(gain100,25,800)/100;

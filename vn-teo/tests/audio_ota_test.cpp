@@ -5,6 +5,7 @@
 #include <iostream>
 int main(){
  using namespace teo_audio;
+ assert(TestRequest("Kiểm tra micro.")==1);assert(TestRequest("thu WAV")==1);assert(TestRequest("kiểm tra loa")==2);for(auto text:{"đừng thu wav","thu wav được không?","hãy nói thu wav","\"thu wav\""})assert(TestRequest(text)==0);
  assert(Pcm32(0x10000000)==4096);assert(Pcm32(INT32_MAX)==32767);assert(Pcm32(INT32_MIN)==-32768);assert(Pcm32(INT32_MAX,800)==32767);assert(Pcm32(INT32_MIN,800)==-32768);assert(Pcm32(0)==0);
  assert(Dac(32767,100)==2147418112);assert(Dac(-32768,100)==INT32_MIN);assert(Dac(1000,0)==0);assert(Dac(1000,50)==1000*16384);
  Meter meter;for(int i=0;i<100;i++)meter.Add(i%2?1000:-1000);assert(meter.Rms()==1000&&meter.peak==1000&&meter.Clip()==0);meter.Add(INT16_MIN);assert(meter.clipped==1);
