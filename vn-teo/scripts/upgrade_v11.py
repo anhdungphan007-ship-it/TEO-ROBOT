@@ -33,7 +33,7 @@ edit('main/application.cc','bool Application::UpgradeFirmware(Ota& ota, const st
 # Suppress idle sleep: this version intentionally remains available for voice.
 edit('main/application.cc','bool Application::CanEnterSleepMode() {','bool Application::CanEnterSleepMode() {\n    return false; // TEO always-listening mode, explicit power switch.\n')
 edit('main/application.h','    bool has_server_time_ = false;','    bool teo_ready_ = false;\n    int64_t teo_retry_at_ = 0;\n    bool has_server_time_ = false;')
-edit('main/application.cc','    bool protocol_started = protocol_->Start();','    bool protocol_started = protocol_->Start();\n    teo_ready_ = protocol_started;')
+edit('main/application.cc','    bool protocol_started = protocol_->Start();','    bool protocol_started = protocol_->Start();\n    teo_ready_ = true; // OpenAudioChannel retries native transport after initial Start failure.')
 edit('main/application.cc','            clock_ticks_++;','''            clock_ticks_++;
             if (teo_ready_ && protocol_ && !WifiStation::GetInstance().IsConnected() &&
                 (device_state_ == kDeviceStateListening || device_state_ == kDeviceStateSpeaking || device_state_ == kDeviceStateConnecting)) {
@@ -94,4 +94,7 @@ edit('main/display/lcd_display.cc','    /* Status bar */\n    network_label_ = l
 print('PASS TEO v1.1 native hooks: session/VAD/STT/DAC/OTA, independent safety driver, bounded TFT')
 
 # STOP bypasses the main-loop queue, and therefore outranks any queued move.
-edit('main/mcp_server.cc','void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* tool_arguments) {','void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* tool_arguments) {\n    if (tool_name == "self.motor.stop") { TeoMotor::Stop(); ReplyResult(id, "true"); return; }')
+edit('main/mcp_server.cc','void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* tool_arguments) {','void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* tool_arguments) {\n    if (tool_name == "self.motor.stop") { TeoMotor::Stop(); }')
+# Native HTTP OTA bypasses Application::UpgradeFirmware. Disable this unvalidated
+# generic uploader in v1.1, including assets upload; v1.0 can still receive this app.
+edit('main/ota_server.cc','esp_err_t OtaServer::Start(int port) {','esp_err_t OtaServer::Start(int port) {\n  return ESP_ERR_NOT_SUPPORTED; // No generic upload server for custom TEO motor firmware.')

@@ -40,7 +40,7 @@ struct Engine {
     int trim_left=100,trim_right=100; bool invert_left=false,invert_right=false;
     int last_left=0,last_right=0;
     int64_t deadline=0, quiet_until=0, vad_at=0, grant_until=0, dead_until=0, stopped_at=0;
-    uint64_t generation=1; Command command;
+    uint64_t generation=1; Command command; Action active_action=Action::None;
     static int Sign(int n){return (n>0)-(n<0);}
     bool Moving()const{return deadline!=0;}
     void Invalidate(){grant=false;vad=false;seen=false;++generation;}
@@ -48,7 +48,7 @@ struct Engine {
         if(left)last_left=Sign(left);
         if(right)last_right=Sign(right);
         if(Moving() || left || right)stopped_at=now;
-        left=right=target_left=target_right=0;deadline=0;Invalidate();
+        left=right=target_left=target_right=0;deadline=0;active_action=Action::None;Invalidate();
     }
     void Session(bool open,int64_t now){Stop(now);online=open;listening=false;}
     void Listen(bool on,int64_t now){listening=on;vad=false;seen=false;if(!on)Invalidate();quiet_until=std::max(quiet_until,now+1500);}
@@ -78,7 +78,7 @@ struct Engine {
         bool reverse=(last_left && l!=last_left)||(last_right&&r!=last_right);
         dead_until=reverse?std::max(now,stopped_at+150):now;
         target_left=l*std::clamp(speed*trim_left/100,0,40);target_right=r*std::clamp(speed*trim_right/100,0,40);
-        deadline=now+std::clamp(c.ms,1,3000);return true;
+        deadline=now+std::clamp(c.ms,1,3000);active_action=c.action;return true;
     }
     void Tick(int64_t now){
         if(!online||fault||(deadline && now>=deadline)){Stop(now);return;}

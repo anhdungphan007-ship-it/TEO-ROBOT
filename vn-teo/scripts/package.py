@@ -48,6 +48,9 @@ assert hashlib.sha256((out/'partition-table.bin').read_bytes()).hexdigest()=='11
 report['partition_identical_to_v1']=True
 report['assets_identical_to_v1']=hashlib.sha256((out/'assets.bin').read_bytes()).hexdigest()=='45e97ec886ceedde7666dd1c266f5417feef63083c7273852f02592253e84e2d'
 report['app_only_compatible_from_native_v1']=report['assets_identical_to_v1']
+report['upgrade_from_v1_native_http_uploader_layout_compatible']=report['app_only_compatible_from_native_v1']
+report['http_ota_disabled_after_upgrade']=True
+report['ota_hardware_tested']=False
 # This archive intentionally contains only app writes to both existing native slots.
 # Bootloader, otadata, NVS, partition table and robot_data remain untouched.
 appname='teo-xiaozhi-vn-1.1.0-app.bin'

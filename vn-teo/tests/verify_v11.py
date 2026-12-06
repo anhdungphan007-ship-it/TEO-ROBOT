@@ -15,6 +15,7 @@ assert 'EnableWakeWordDetection(true)' not in app
 assert 'nvs_flash_erase()' not in (vn/'main/main.cc').read_text()
 assert 'return false;' in app.split('bool Application::UpgradeFirmware',1)[1].split('auto& board',1)[0]
 has('main/audio/codecs/no_audio_codec.cc','TeoMotor::Speaker();','I2S_NUM_0','(i2s_port_t)1','I2S_STD_SLOT_LEFT','I2S_STD_SLOT_BOTH')
+has('main/ota_server.cc','return ESP_ERR_NOT_SUPPORTED; // No generic upload server')
 has('main/mcp_server.cc','Stale motor turn rejected','if (tool_name == "self.motor.stop") { TeoMotor::Stop();')
 has('main/display/lcd_display.cc','lv_timer_create','teo_motor_label_','LV_LABEL_LONG_WRAP','TÈO AI v1.1.0')
 has('main/boards/bread-compact-wifi-lcd/teo_motor.cc','esp_timer_start_periodic(timer,10000)','WIFI_EVENT_STA_DISCONNECTED','IP_EVENT_STA_LOST_IP','LEDC_TIMER_10_BIT','ledc_set_duty','ledc_update_duty','ledc_stop')

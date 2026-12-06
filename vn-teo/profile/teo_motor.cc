@@ -35,7 +35,7 @@ void Write(){
 void Tick(void*){std::lock_guard<std::mutex> lock(mu);engine.Tick(Now());Write();}
 void Disconnect(void*,esp_event_base_t,int32_t,void*){TeoMotor::Session(false);}
 std::string StatusLocked(){
-    const char* state=engine.fault?"Lỗi driver":engine.Moving()?(engine.target_left>0&&engine.target_right>0?"Đang tiến ↑":engine.target_left<0&&engine.target_right<0?"Đang lùi ↓":engine.target_left<0?"Quay trái ←":"Quay phải →"):"Đã dừng";
+    const char* state=engine.fault?"Lỗi driver":engine.Moving()?(engine.active_action==teo::Action::Forward?"Đang tiến ↑":engine.active_action==teo::Action::Backward?"Đang lùi ↓":engine.active_action==teo::Action::Left?"Quay trái ←":"Quay phải →"):"Đã dừng";
     char b[320];snprintf(b,sizeof(b),"%s\nPWM %d/%d %lldms\nTốc độ đặt:%d%%; chỉ xác nhận PWM, chưa có encoder",state,engine.left,engine.right,static_cast<long long>(std::max<int64_t>(0,engine.deadline-Now())),engine.speed);return b;
 }
 }

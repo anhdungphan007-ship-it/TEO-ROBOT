@@ -19,7 +19,8 @@ FLASH-OFFSETS.json ghi toàn bộ sản phẩm build để kiểm toán; không 
 
 Native namespace Wi-Fi và tài khoản giữ như v1.0.0, không có lệnh xóa NVS. Điều này không chuyển đổi cấu hình từ firmware TEO Dashboard cũ sang namespace native.
 Giữ TLS và máy chủ native; AI vẫn cần Internet. Sau khi cấu hình/ghép thiết bị lần đầu, sử dụng hằng ngày không cần điện thoại hoặc BOOT.
-Không hướng dẫn OTA cho bản này: native v1.0 không cung cấp đường tải app riêng đã xác minh tương thích GPIO và gói hiện tại; tự cài ROM generic vẫn bị chặn. Auto OTA GitHub không triển khai.
+Mã native v1.0.0 có HTTP uploader tại `http://IP-ROBOT/ota` (port80): ghi slot app kế tiếp qua esp_ota, kiểm image, chọn boot slot; không ghi partition/NVS. Khi báo cáo build xác nhận partition và assets đều trùng v1.0, có thể dùng đường này để nâng từ v1.0 lên v1.1 bằng đúng app.bin đã kiểm SHA256: tắt nguồn motor, cùng Wi-Fi, mở trang /ota, chọn app.bin, Upload và đợi reboot. Chưa kiểm thử upload trên robot thật. Nếu trang không mở hoặc updater báo lỗi, dùng USB; không nạp ZIP/merged vào /ota.
+Sau khi lên v1.1, uploader HTTP generic bị vô hiệu vì chưa có cơ chế kiểm GPIO/nguồn gói; không có Auto OTA GitHub mới. Đây là đường chuyển tiếp từ v1.0, không phải OTA đã được kiểm chứng trên thiết bị.
 
 ## Thử trên robot
 
