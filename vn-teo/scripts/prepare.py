@@ -37,6 +37,16 @@ edit('main/main.cc','        ESP_ERROR_CHECK(nvs_flash_erase());\n        ret = 
 edit('main/main.cc','Erasing NVS flash to fix corruption','NVS initialization requires recovery; preserving data')
 # Do not auto-install a generic cloud ROM with different pins/partition. Provisioning remains native.
 edit('main/ota.h','bool HasNewVersion() { return has_new_version_; }','bool HasNewVersion() { return false; } // TEO custom pins: manual matching ROM only')
+
+# Fix upstream application/API inconsistencies exposed after the LVGL compile fix.
+edit('main/application.cc','packet->size()','packet->payload.size()')
+edit('main/application.cc','Lang::Sounds::OGG_NOTIFY','Lang::Sounds::OGG_VIBRATION')
+edit('main/protocols/protocol.h','    virtual void SendMcpMessage(const std::string& message);','    virtual void SendMcpMessage(const std::string& message);\n    bool SendJsonMessage(const std::string& message) { return SendText(message); }')
+edit('main/application.cc','protocol_->SendText(json_str);','protocol_->SendJsonMessage(json_str);')
+# Snapshot JSON boolean before scheduling; the callback-owned cJSON is transient.
+edit('main/application.cc','                Schedule([this, notification_text, use_llm]() {','                const bool notification_use_llm = use_llm == nullptr || cJSON_IsTrue(use_llm);\n                Schedule([this, notification_text, notification_use_llm]() {')
+edit('main/application.cc','cJSON_IsTrue(use_llm) || (use_llm == nullptr)','notification_use_llm')
+
 font=vn/board/'font-vn.ttf';font.write_bytes(base64.b64decode((root/'profile/font-vn.ttf.b64').read_text()))
 subprocess.run(['npx','--yes','--package','lv_font_conv@1.5.3','lv_font_conv','--font',str(font),'--size','14','--bpp','4','--format','lvgl','--range','0x20-0x17F,0x1EA0-0x1EF9','--no-compress','-o',str(vn/board/'font_teo_vn_14.c')],check=True)
 assert 'font_teo_vn_14' in (vn/board/'font_teo_vn_14.c').read_text()
