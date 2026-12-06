@@ -52,6 +52,8 @@ edit('main/application.cc','cJSON_IsTrue(use_llm) || (use_llm == nullptr)','noti
 edit('main/CMakeLists.txt','add_custom_target(lang_header ALL\n    DEPENDS ${LANG_HEADER}\n)','add_custom_target(lang_header ALL\n    DEPENDS ${LANG_HEADER}\n)\nadd_dependencies(${COMPONENT_LIB} lang_header)')
 
 font=vn/board/'font-vn.ttf';font.write_bytes(base64.b64decode((root/'profile/font-vn.ttf.b64').read_text()))
+from add_font_arrows import add_arrows
+add_arrows(font)
 subprocess.run(['npx','--yes','--package','lv_font_conv@1.5.3','lv_font_conv','--font',str(font),'--size','14','--bpp','4','--format','lvgl','--range','0x20-0x17F,0x1EA0-0x1EF9,0x2190-0x2193','--no-compress','-o',str(vn/board/'font_teo_vn_14.c')],check=True)
 assert 'font_teo_vn_14' in (vn/board/'font_teo_vn_14.c').read_text()
 # Pin-map compile contract.

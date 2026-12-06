@@ -34,7 +34,10 @@ jobs:
           node-version: '20'
       - name: Apply fixed GPIO and Vietnamese font profile
         shell: bash
-        run: python vn-teo/scripts/prepare.py vn
+        run: |
+          . "$IDF_PATH/export.sh"
+          python -m pip install --disable-pip-version-check fonttools==4.61.1
+          python vn-teo/scripts/prepare.py vn
       - name: Mandatory host safety and native integration tests
         shell: bash
         run: python vn-teo/tests/verify_v11.py vn
