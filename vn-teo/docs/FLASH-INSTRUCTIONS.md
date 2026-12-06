@@ -1,36 +1,44 @@
-# TÈO AI v1.1.0 — nạp từ native v1.0.0
+# TÈO Xiaozhi VN v1.1.1 — nâng cấp giữ dữ liệu
 
-Chỉ ESP32-S3 N16R8, GPIO đúng bảng của dự án. Chưa kiểm thử trên robot thật.
-Tắt nguồn motor riêng, kê bánh khỏi mặt sàn trước khi nạp. Giữ GND chung khi thử.
-Không chọn Erase Flash, không xóa NVS. Không dùng file merged.
+Board ESP32-S3 N16R8, Flash16MB/PSRAM8MB. Từ native v1.1.0 đã chạy thực tế; không phải hướng dẫn chuyển từ firmware TEO Dashboard đời cũ.
 
-## Ưu tiên chỉ ghi app
+## USB migration bắt buộc để hỗ trợ rollback
 
-1. Đối chiếu SHA256SUMS.txt và BUILD-REPORT.json của chính Release này.
-2. Nếu `partition_identical_to_v1` và `app_only_compatible_from_native_v1` đều true: dùng ESP Tool với chip ESP32-S3, DIO, Flash16MB.
-3. Ghi `teo-xiaozhi-vn-1.1.0-app.bin` ở `0x20000` nếu robot đang chạy native v1.0.0 được nạp bằng gói USB gốc, chưa chuyển slot OTA.
-4. Nếu chưa biết slot đang được chọn, ghi cùng app vào CẢ `0x20000` và `0x620000` theo APP-ONLY-OFFSETS.json. Không thay otadata; cả hai slot native có cùng bản mới.
-5. Không ghi bootloader, partition-table, ota_data_initial hoặc vùng dữ liệu.
-6. Nếu báo cáo `assets_identical_to_v1` false: cần ghi thêm `assets.bin` tại offset thực từ FLASH-OFFSETS.json (dự kiến `0xA20000`, phải đối chiếu kết quả build). Khi đó không còn là cập nhật chỉ app. USB ZIP chứa assets khi thực sự cần.
+v1.1.0 không bật rollback trong bootloader. Chỉ nạp app có CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE không làm bootloader cũ tự có khả năng rollback. v1.1.1 tạo bootloader có rollback, ghim SHA256 của chính binary đó vào app và kiểm tra bootloader thật trong flash trước khi cho cài OTA.
 
-FLASH-OFFSETS.json ghi toàn bộ sản phẩm build để kiểm toán; không phải yêu cầu ghi lại tất cả các mục. USB ZIP chỉ chứa app, tài liệu và assets nếu cần. NVS `0x9000+0x6000`, robot_data `0xC20000+0x3E0000` không được ghi.
+1. Tắt nguồn motor riêng; kê bánh cao; giữ nguồn ESP32 ổn định trong lúc nạp. Kết nối USB và mở ESP Tool. Chọn ESP32-S3, DIO, Flash16MB. Không chọn Erase Flash.
+2. Giải nén `teo-xiaozhi-vn-1.1.1-usb.zip`, đối chiếu SHA256SUMS-USB.txt.
+3. Nạp theo FLASH-OFFSETS.json được tạo từ kết quả build thực tế:
 
-## Wi-Fi / AI / OTA
+| File | Offset native dự kiến, phải đối chiếu JSON |
+|---|---|
+| bootloader.bin | 0x0 |
+| teo-xiaozhi-vn-1.1.1-app.bin | 0x20000 |
+| cùng app.bin ở slot thứ hai nếu chưa biết slot đang chọn | 0x620000 |
 
-Native namespace Wi-Fi và tài khoản giữ như v1.0.0, không có lệnh xóa NVS. Điều này không chuyển đổi cấu hình từ firmware TEO Dashboard cũ sang namespace native.
-Giữ TLS và máy chủ native; AI vẫn cần Internet. Sau khi cấu hình/ghép thiết bị lần đầu, sử dụng hằng ngày không cần điện thoại hoặc BOOT.
-Mã native v1.0.0 có HTTP uploader tại `http://IP-ROBOT/ota` (port80): ghi slot app kế tiếp qua esp_ota, kiểm image, chọn boot slot; không ghi partition/NVS. Khi báo cáo build xác nhận partition và assets đều trùng v1.0, có thể dùng đường này để nâng từ v1.0 lên v1.1 bằng đúng app.bin đã kiểm SHA256: tắt nguồn motor, cùng Wi-Fi, mở trang /ota, chọn app.bin, Upload và đợi reboot. Chưa kiểm thử upload trên robot thật. Nếu trang không mở hoặc updater báo lỗi, dùng USB; không nạp ZIP/merged vào /ota.
-Sau khi lên v1.1, uploader HTTP generic bị vô hiệu vì chưa có cơ chế kiểm GPIO/nguồn gói; không có Auto OTA GitHub mới. Đây là đường chuyển tiếp từ v1.0, không phải OTA đã được kiểm chứng trên thiết bị.
+Gói sparse ghi app ở cả hai slot để không sửa otadata. Nếu đã xác định chắc chắn slot đang chạy, chỉ cần app ở slot đó, cùng bootloader mới. Không nạp lại partition-table.bin hoặc ota_data_initial.bin. Assets của v1.1.1 phải trùng v1.1.0 để phát hành; không cần ghi lại assets. Kiểm SHA và offset từ Release, không dùng offset suy đoán của board khác.
 
-## Thử trên robot
+Không ghi NVS `0x9000+0x6000`, robot_data `0xC20000+0x3E0000`. Bảng phân vùng native giữ nguyên: ota_0 `0x20000/4MB`, ota_1 `0x620000/4MB`, assets `0xA20000/2MB`. Không tự xóa NVS. Wi-Fi, kích hoạt Xiaozhi và âm lượng trong namespace cũ được giữ; chỉ thêm teo_audio_v111 và teo_ota_v111. Không yêu cầu ghép lại nếu NVS còn hợp lệ.
 
-1. Chưa cấp nguồn motor: xác nhận TFT, tiếng Việt, Wi-Fi, ghép AI, MIC/loa. Bật nguồn không cần BOOT và chờ tự nghe; hỏi câu thường, chờ trả lời rồi tự nghe lại.
-2. Cấp nguồn motor, bánh kê cao: xác nhận boot không xuất PWM. Nói “tiến lên”: mặc định 25%, tối đa40%, 200ms; xác minh tự dừng. Thử lùi/trái/phải và “tiến hai giây”.
-3. Thử “đi chậm hơn”, “đi nhanh hơn”, “đặt tốc độ 30 phần trăm”. Thay đổi tốc độ áp dụng cho lệnh chạy tiếp theo, không kéo dài lệnh đang chạy.
-4. Khi nghe, nói “dừng ngay”; thử STOP giữa lệnh 2giây. Thử ngắt Wi-Fi/phiên AI và xác nhận PWM dừng, không chạy lại khi nối lại.
-5. Nói “không tiến lên”, “tiến lên được không”, “hãy nói tiến lên”, câu dài/mơ hồ: không chạy. Câu ngoài ngữ pháp an toàn bị từ chối dù AI hiểu nghĩa. Không biến phần mềm thành chứng cứ đã thử tiếng vọng thực tế.
-6. Trong lúc loa phát và 1,5giây sau mỗi khối DAC, firmware không cấp quyền chuyển động mới. Không có AEC hoặc local STOP detector: “dừng ngay” có thể không được nghe lúc loa phát. Dùng công tắc nguồn motor để dừng khẩn; timer vẫn giới hạn3giây. Thử tiếng vọng thực tế trước khi đặt xuống sàn.
-7. Kiểm tra TFT không nhấp nháy, khuôn mặt, STT, TTS, footer PWM. Footer cập nhật100ms khi có thay đổi; hội thoại xuống dòng trong vùng56px, câu quá dài có thể bị cắt.
+## Cảnh báo FULL BIN
 
-Không có encoder: driver chỉ báo PWM đã xuất, không biết bánh bị kẹt hay đã quay.
-Hiệu chỉnh độc lập được đọc từ namespace mới `teo_motor_v11`: `trim_left/right`50–100%, `invert_left/right`0/1. Không sửa namespace native khác. Bản này chưa có giao diện giọng nói ghi các giá trị hiệu chỉnh; muốn thay cần provision NVS có kiểm soát hoặc chỉnh mặc định và build lại.
+`teo-xiaozhi-vn-1.1.1-FACTORY-ONLY-full.bin` là merged BIN cho chip trắng/mới, offset0. Padding của nó đi qua NVS. **Không dùng FULL BIN để nâng cấp robot đang có Wi-Fi/tài khoản**, vì sẽ ghi đè cấu hình. FULL BIN không nằm trong ZIP migration an toàn. Không Erase Flash khi nâng cấp.
+
+## Kiểm tra sau nạp
+
+- Lần đầu để motor tắt. Xác nhận v1.1.1, Wi-Fi cũ, Xiaozhi cũ, tiếng Việt, TFT. Không đổi máy chủ hoặc tài khoản.
+- Xem Serial: RMS, Peak, clipping, noise_est, RXerr, TXerr, TXbytes mỗi5giây khi có tín hiệu. Gain mặc định1x; v1.1.0 dùng dịch phải12, v1.1.1 dùng16 để bỏ khuếch đại ngầm16x. Nếu quá nhỏ, chỉnh gain dựa trên phép đo, không mặc định đẩy lên.
+- Yêu cầu “kiểm tra micro/thu WAV”: thu tối đa5giây PCM16 mono16k, khóa motor, tạm dừng hội thoại. Đây chỉ là chế độ chẩn đoán, hội thoại thường vẫn streaming Opus. Tệp không được gửi lên AI.
+- Lấy khóa tải một lần tại Serial và tải cục bộ trong60giây: `curl -H 'X-TEO-Diagnostic: KEY-TU-SERIAL' http://IP-ROBOT:8089/mic.wav -o mic.wav`. HTTP chỉ dùng chẩn đoán LAN theo yêu cầu; khóa không gửi trong MCP, không có API liệt kê/đọc NVS. Không bật test khi không cần, không chia sẻ WAV riêng tư.
+- Thu hai mẫu cùng câu, khoảng15–20cm và50–80cm, loa tắt; nghe WAV xem méo, cắt chữ, nhiễu, âm lượng. Chưa có mẫu thật để kết luận nhận diện đã tốt.
+- Gain MIC lưu NVS qua self.audio.mic_gain (percent100=1x,25–800). AGC mặc địnhOFF; tool self.audio.mic_agc lưu lựa chọn, áp dụng sau reboot. Native NS chỉ dùng model có sẵn, không thay model/tài khoản; VAD min_speech64ms, hangover240ms, delay128ms. Chưa tuyên bố tối ưu tiếng Việt từ kiểm thử host.
+- “Kiểm tra loa440Hz/1000Hz”: phát tone1giây có envelope nhẹ, khóa motor. Giữ âm lượng đang lưu, không ép tăng. Volume0 được giữ sau reboot. Chưa xác nhận âm lượng lúc to lúc nhỏ đã hết: điện trở2,2kΩ A3V3–XSMT chưa hàn nên còn nguyên nhân phần cứng.
+- Cấp nguồn motor và kê bánh: thử tiến/lùi/trái/phải/dừng,200ms mặc định, PWM25%/cap40%, tối đa3giây. Thử câu phủ định/câu hỏi và ngắt Wi-Fi. Không có encoder: chỉ xác nhận PWM.
+
+## OTA
+
+Xem OTA-PRIVATE.md. Chủ robot chưa có server/domain, client sẽ báo nguồn Private chưa cấu hình và không cài. Không dùng /ota cũ của v1.1.0 (đã tắt); v1.1.1 lên bằng USB migration này. Không có PAT trong firmware và không đổi repo Public.
+
+Khi relay được triển khai/provision sau này, kiểm tra khởi động/mỗi30phút; hỗ trợ lệnh nói kiểm tra/version/cập nhật/bật-tắt tự cài/kênh Stable/Testing. Nguồn phải được người dùng xác nhận ổn định; không có đo phần trăm pin. Motor dừng và bị khóa toàn bộ OTA; không cài khi đang hội thoại. Chữ ký, SemVer, board/GPIO, partition/assets, kích thước, SHA256 và descriptor phải hợp lệ trước chọn boot slot mới. App pending được đánh dấu valid sau kiểm tra khởi động; boot lỗi/reset trước xác nhận có rollback. Chưa thử mất điện/rollback trên robot thật.
+
+AEC và STOP tiếng Việt cục bộ chưa triển khai: MIC hiện một kênh, không có reference loa đồng bộ đã kiểm chứng; model wakeword native không phải model STOP tiếng Việt. Không hứa nghe STOP lúc loa đang phát. Dùng công tắc nguồn motor khi cần dừng khẩn; timer vẫn độc lập AI.

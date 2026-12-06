@@ -1,4 +1,7 @@
 #include "teo_motor.h"
+#ifndef TEO_HOST_TEST
+#include "teo_ota.h"
+#endif
 #include "teo_motor_policy.h"
 #include "mcp_server.h"
 #include "settings.h"
@@ -19,6 +22,7 @@ std::mutex mu;
 teo::Engine engine;
 esp_timer_handle_t timer=nullptr;
 bool ready=false;
+int maintenance_owner=0;
 int64_t Now(){return esp_timer_get_time()/1000;}
 const int pins[]={4,5,6,7};
 void Low(){for(int p:pins)gpio_set_level(static_cast<gpio_num_t>(p),0);}
@@ -40,6 +44,9 @@ std::string StatusLocked(){
 }
 }
 namespace TeoMotor {
+bool Idle(){std::lock_guard<std::mutex> lock(mu);return !engine.Moving()&&!engine.inhibited;}
+bool BeginMaintenance(int owner){std::lock_guard<std::mutex> lock(mu);if(maintenance_owner)return false;maintenance_owner=owner;engine.inhibited=true;engine.Stop(Now());if(ready)Write();return true;}
+void EndMaintenance(int owner){std::lock_guard<std::mutex> lock(mu);if(maintenance_owner!=owner)return;maintenance_owner=0;engine.inhibited=false;engine.Stop(Now());if(ready)Write();}
 void Init(){
     std::lock_guard<std::mutex> lock(mu);if(ready)return;Low();
 #ifndef TEO_HOST_TEST
@@ -63,7 +70,11 @@ void Session(bool open){std::lock_guard<std::mutex> lock(mu);engine.Session(open
 void Stop(){std::lock_guard<std::mutex> lock(mu);engine.Stop(Now());if(ready)Write();}
 void Listen(bool on){std::lock_guard<std::mutex> lock(mu);engine.Listen(on,Now());}
 void Vad(bool speaking){if(!speaking)return;std::lock_guard<std::mutex> lock(mu);engine.Vad(Now());}
-void Stt(const std::string& text){std::lock_guard<std::mutex> lock(mu);engine.Stt(text,Now());if(ready)Write();}
+void Stt(const std::string& text){std::lock_guard<std::mutex> lock(mu);
+#ifndef TEO_HOST_TEST
+if(engine.online&&engine.listening&&engine.vad&&!engine.seen&&Now()>=engine.quiet_until&&Now()-engine.vad_at<=10000)TeoOta::ObserveStt(text);
+#endif
+engine.Stt(text,Now());if(ready)Write();}
 void Speaker(){std::lock_guard<std::mutex> lock(mu);engine.Speaker(Now());}
 uint64_t Ticket(){std::lock_guard<std::mutex> lock(mu);return engine.generation;}
 bool ValidTicket(uint64_t t){std::lock_guard<std::mutex> lock(mu);return t==engine.generation;}

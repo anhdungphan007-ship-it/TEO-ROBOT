@@ -5,6 +5,7 @@ int main(int argc,char**){
  fail=argc>1;TeoMotor::Init();
  if(fail){assert(TeoMotor::Status().find("Lỗi driver")!=std::string::npos);return 0;}
  assert(period==10000);for(int i=0;i<4;i++){assert(gpios[i]==4+i);assert(pwm[i]==0);}
+ assert(TeoMotor::BeginMaintenance(1));assert(!TeoMotor::BeginMaintenance(3));TeoMotor::EndMaintenance(3);assert(!TeoMotor::Idle());TeoMotor::EndMaintenance(1);assert(TeoMotor::Idle());
  TeoMotor::RegisterTools();TeoMotor::Session(true);TeoMotor::Listen(true);
  fake_now=2000;TeoMotor::Vad(true);fake_now=2020;TeoMotor::Stt("tiến lên");
  auto& tools=McpServer::GetInstance().tools;tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});

@@ -31,6 +31,7 @@ int main(){
  for(int i=0;i<50;i++){e.Tick(18230+i);}
  assert(abs(e.left)<=40&&abs(e.right)<=40);
  e.Stop(18300);assert(!e.Moving());
+ e.inhibited=true;CommandAt(e,"tiến lên",18400);assert(!e.Execute(e.generation,18421));e.inhibited=false;
  e.Listen(false,19000);e.Vad(21000);assert(!e.Stt("tiến lên",21020));
  std::cout<<"PASS: boot, grammar, VAD/echo, replay, session, PWM/cap/ramp, independent deadline, STOP, reversal, calibration\n";
 }

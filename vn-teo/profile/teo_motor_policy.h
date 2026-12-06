@@ -10,6 +10,7 @@ struct Command { Action action=Action::None; int ms=200; int speed=25; };
 // Deliberately closed grammar: unknown, questions, negations and quotations fail closed.
 // STT can punctuate an imperative with a full stop. Never strip question/quote marks.
 inline std::string Normalize(std::string s) {
+    for(auto& ch:s)if(ch>='A'&&ch<='Z')ch=static_cast<char>(ch+32);
     const std::pair<const char*,const char*> upper[]={{"T","t"},{"Đ","đ"},{"L","l"},{"Q","q"},{"D","d"},{"H","h"},{"C","c"},{"B","b"},{"V","v"},{"N","n"},{"K","k"}};
     for (auto p:upper) { size_t i=0; while((i=s.find(p.first,i))!=std::string::npos){s.replace(i,std::string(p.first).size(),p.second);i+=std::string(p.second).size();} }
     while(!s.empty() && (s.back()==' ' || s.back()=='.' || s.back()=='!')) s.pop_back();
@@ -35,7 +36,7 @@ inline Command Parse(std::string s) {
     return c;
 }
 struct Engine {
-    bool online=false, listening=false, fault=false, grant=false, vad=false, seen=false;
+    bool inhibited=false, online=false, listening=false, fault=false, grant=false, vad=false, seen=false;
     int speed=25, left=0, right=0, target_left=0,target_right=0;
     int trim_left=100,trim_right=100; bool invert_left=false,invert_right=false;
     int last_left=0,last_right=0;
@@ -63,7 +64,7 @@ struct Engine {
         grant=true;grant_until=now+5000;return true;
     }
     bool Execute(uint64_t ticket,int64_t now){
-        if(ticket!=generation||!grant||!online||fault||now>grant_until)return false;
+        if(ticket!=generation||!grant||!online||fault||inhibited||now>grant_until)return false;
         grant=false;++generation;
         auto c=command;
         if(c.action==Action::Faster||c.action==Action::Slower||c.action==Action::Speed){
@@ -81,7 +82,7 @@ struct Engine {
         deadline=now+std::clamp(c.ms,1,3000);active_action=c.action;return true;
     }
     void Tick(int64_t now){
-        if(!online||fault||(deadline && now>=deadline)){Stop(now);return;}
+        if(inhibited||!online||fault||(deadline && now>=deadline)){Stop(now);return;}
         if(!deadline||now<dead_until)return;
         auto ramp=[](int value,int target){return value<target?std::min(value+2,target):std::max(value-2,target);};
         left=ramp(left,target_left);right=ramp(right,target_right);

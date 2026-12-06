@@ -1,9 +1,9 @@
-name: TEO Xiaozhi VN two motors v1.1.0
+name: TEO Xiaozhi VN v1.1.1 signed OTA audio
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish v1.1.0 after mandatory software checks
+        description: Publish v1.1.1 after mandatory software checks
         type: boolean
         default: true
 permissions:
@@ -38,18 +38,29 @@ jobs:
           . "$IDF_PATH/export.sh"
           python -m pip install --disable-pip-version-check fonttools==4.61.1
           python vn-teo/scripts/prepare.py vn
+      - name: Verify existing manifest signing key before ESP build
+        shell: bash
+        env:
+          TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
+        run: python vn-teo/scripts/manifest_native.py
       - name: Mandatory host safety and native integration tests
         shell: bash
-        run: python vn-teo/tests/verify_v11.py vn
+        run: python vn-teo/tests/verify_v111.py vn
       - name: Build native streaming ESP32-S3 voice firmware
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         working-directory: vn
         run: |
           . "$IDF_PATH/export.sh"
-          idf.py -DIDF_TARGET=esp32s3 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.teo" build
+          idf.py -DIDF_TARGET=esp32s3 -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.teo" bootloader
+          python ../vn-teo/scripts/pin_bootloader.py .
+          idf.py build
           idf.py size
       - name: Verify real partition offsets and package without NVS
         shell: bash
+        env:
+          TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
         run: |
           . "$IDF_PATH/export.sh"
           python vn-teo/scripts/package.py vn

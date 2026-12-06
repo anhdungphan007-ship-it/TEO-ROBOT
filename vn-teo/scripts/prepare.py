@@ -64,3 +64,5 @@ print('PASS pinned VN source; fixed GPIO, boot motor LOW, PCM stereo/MIC LEFT, V
 
 
 subprocess.run([sys.executable,str(root/"scripts/upgrade_v11.py"),str(vn)],check=True)
+
+subprocess.run([sys.executable,str(root/"scripts/upgrade_v111.py"),str(vn)],check=True)

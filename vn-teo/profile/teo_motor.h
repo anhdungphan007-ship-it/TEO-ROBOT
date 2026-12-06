@@ -3,6 +3,9 @@
 #include <string>
 namespace TeoMotor {
 void Init();
+bool Idle();
+bool BeginMaintenance(int owner);
+void EndMaintenance(int owner);
 void RegisterTools();
 void Session(bool open);
 void Stop();
