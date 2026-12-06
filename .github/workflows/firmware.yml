@@ -1,9 +1,9 @@
-name: TEO Xiaozhi VN fixed pins
+name: TEO Xiaozhi VN two motors v1.1.0
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish verified native VN voice build for TEO fixed GPIO
+        description: Publish v1.1.0 after mandatory software checks
         type: boolean
         default: true
 permissions:
@@ -35,6 +35,9 @@ jobs:
       - name: Apply fixed GPIO and Vietnamese font profile
         shell: bash
         run: python vn-teo/scripts/prepare.py vn
+      - name: Mandatory host safety and native integration tests
+        shell: bash
+        run: python vn-teo/tests/verify_v11.py vn
       - name: Build native streaming ESP32-S3 voice firmware
         shell: bash
         working-directory: vn
@@ -53,3 +56,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python vn-teo/scripts/release.py
+

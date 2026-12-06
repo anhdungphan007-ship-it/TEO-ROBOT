@@ -1,23 +1,15 @@
-# TÈO — Xiaozhi Việt Nam 1.0.0 (thử nghiệm)
+# TÈO Xiaozhi Việt Nam v1.1.0 — Pre-release
 
-Nguồn native streaming: https://github.com/IOT-AI-VN/xiaozhi-esp32_vietnam tại commit 137deb6791a93e4571dc6e183d1c0960ed8b22af. Image version 2.0.5.06-teo.1; build GitHub-hosted Ubuntu, ESP-IDF v5.5.1.
+Kế thừa 56816c910903ec7680110e9ffede221258fed48a và Release native v1.0.0. Upstream giữ `137deb6791a93e4571dc6e183d1c0960ed8b22af`, ESP-IDF5.5.1 Ubuntu hosted, LVGL9.3 ghim như nền.
 
-- Giữ pipeline streaming Opus/WebSocket, VAD, nhận dạng/phản hồi, màn hình và provisioning native. Không chờ ghi âm 5 giây kiểu Dashboard test TÈO.
-- Profile ESP32-S3 N16R8 Flash16MB DIO, Octal PSRAM8MB; INMP441 RX trái I2S1 chân17/15/16; PCM5102A TX I2S0 chân13/18/8, PCM mono nhân đôi L/R.
-- TFT SPI128x160 chân12/11/10/9/14, clock10MHz; font LVGL có ký tự tiếng Việt dựng từ DejaVu Sans, kèm giấy phép.
-- Gỡ lamp mẫu GPIO18 xung đột DAC LRCK; không khởi tạo LED NC, SD, touch hoặc cảm biến chưa lắp. Motor4/5/6/7 giữ LOW từ app_main, không có tool chuyển động.
-- Giữ vùng dữ liệu NVS/robot_data; bỏ tự erase NVS khi lỗi. **Bảng phân vùng app/assets thay đổi**, bắt buộc chuyển bằng 5 file USB, không dùng OTA TÈO cũ. Firmware mới có thể yêu cầu nhập Wi-Fi/ghép thiết bị vì namespace native khác.
-- Máy chủ mặc định tenclass/xiaozhi.me, không chứa tài khoản/token cá nhân. Chặn tự cài firmware generic máy chủ để giữ profile chân tùy chỉnh.
+- Giữ streaming Opus/native VAD/protocol/TLS; tự mở phiên và tự nghe lại sau TTS, thử nối lại mỗi5giây từ idle. Tắt wakeword ở runtime, không cần BOOT hằng ngày. Wi-Fi/ghép AI lần đầu vẫn theo native.
+- GPIO motor4/5/6/7, LEDC thực15kHz10bit, mặc định25%, cap40%, ramp2điểm/10ms. Boot LOW; watchdog và NVS giữ nguyên. Timeout độc lập10ms, default200ms, max3giây, dead-time150ms khi đổi chiều.
+- Native MCP `self.motor.execute`, `self.motor.stop`, `self.motor.get_status`. Firmware chỉ cho thực thi đúng lệnh đã phân tích từ STT thực + local VAD mới, một lần, hết hạn5giây, kiểm generation khi nhận và thực thi. Không nối dài/xếp hàng lệnh đang chạy. STOP trực tiếp ưu tiên, mất Wi-Fi/phiên/OTA/reboot dừng và xóa quyền.
+- Câu được chấp nhận: tiến/tiến lên/đi thẳng/đi tới, lùi/lùi lại/đi lùi, quay/rẽ trái/phải, dừng/ngay/lại, nhanh/chậm hơn, tăng/giảm tốc; có thể thêm “Tèo ơi”, “hãy”, “nhé”, “giúp tao/tôi”; thời lượng1/2/3giây; đặt tốc độ0–40 phần trăm. Câu hỏi/phủ định/trích dẫn/câu chưa biết không cấp quyền. Đây là ngữ pháp bảo thủ, chưa phải hiểu mọi cách nói tự nhiên. Thay tốc độ chỉ ảnh hưởng lệnh tiếp theo.
+- Ngăn cấp quyền khi DAC phát hoặc trong1,5giây sau playback. Không có AEC/local STOP. Chưa kiểm thử âm học; STT/VAD vẫn phụ thuộc máy chủ và môi trường, không phải xác thực danh tính người nói. Chống lặp trong một turn/queued callback/phiên cũ; không tuyên bố chống máy chủ độc hại giả STT trùng thời điểm VAD mới.
+- Giữ controller thực `esp_lcd_new_panel_st7789` và profile128×160 từ v1.0, chưa xác nhận tương thích ST7735 thật. Native LVGL/font Việt + mũi tên; tiêu đề TÈO AI v1.1.0, STT/TTS, trạng thái nghe/xử lý, footer PWM riêng cập nhật khi thay đổi. Hội thoại vùng56px có thể cắt câu dài; chưa tự cuộn hội thoại dài.
+- So sánh SHA256 partition thực với v1.0, kiểm assets và dung lượng. Không erase, không tự ghi NVS/robot_data, không đổi namespace cấu hình native. Ưu tiên app-only USB theo báo cáo; không tuyên bố đã có native OTA tương thích.
 
-## Sửa lỗi build
-- Ghim LVGL9.3.0 official commit c033a98afddd65aaafeebea625382a94020fe4a7 bằng local override, tránh trộn API/headers phiên bản khác.
-- Sửa API gói âm thanh `payload.size()`, dùng âm báo có sẵn, thêm wrapper gửi JSON phù hợp phạm vi truy cập. Snapshot boolean trước callback để không giữ con trỏ JSON đã hết hạn.
-- Thêm phụ thuộc sinh `lang_config.h` trước khi biên dịch main, dùng luồng IDF build chuẩn. Không thay GPIO hoặc tăng watchdog để che lỗi.
+Chưa thực hiện: kiểm thử phần cứng/độ trễ/âm học, tự hành/siêu âm/ron/bản đồ/Ecovacs/GitHub AutoOTA/Bluetooth nhạc/phần trăm pin; UI hiệu chỉnh motor, tự cuộn câu dài, nhận lệnh STOP khi loa phát.
 
-## Phạm vi
-Đây là firmware giọng nói Xiaozhi Việt Nam thay thế bản test giọng nói TÈO, **không kèm Dashboard/motor/bản đồ/lịch/Auto OTA GitHub TÈO**. Dữ liệu cũ được giữ ở flash để khôi phục bằng sparse firmware tương ứng.
-
-Wake word mặc định upstream “Ni hao Xiao zhi”, chưa có “Tèo ơi” offline. Kiểm tra hội thoại bằng nút BOOT. DAC cần loa có ampli. Chưa đo độ trễ, thử TLS/WSS tài khoản thực, MIC/loa, hướng/màu TFT, boot hoặc tốc độ trên xe; CI chỉ xác nhận biên dịch và cấu trúc gói, không bảo đảm nhanh nhất hoặc phần cứng đã hoạt động.
-
-## Tải và nạp
-Khuyến nghị **teo-xiaozhi-vn-1.0.0-usb.zip**, đọc FLASH-INSTRUCTIONS.md. Không Erase all. Bảng offset trong FLASH-OFFSETS.json lấy từ kết quả build thật; SHA256SUMS.txt xác minh từng file. App BIN riêng chỉ dùng sau khi có đúng partition/assets bản này.
+Build thành công và host tests không chứng minh phần cứng, máy chủ hoặc chất lượng nhận dạng đã hoạt động. Đọc FLASH-INSTRUCTIONS.md trước khi nạp và thử bánh kê cao.

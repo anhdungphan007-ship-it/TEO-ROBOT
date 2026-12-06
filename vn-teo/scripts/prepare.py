@@ -31,7 +31,7 @@ s=s[:a]+chunk+s[b:]
 a=s.index('int NoAudioCodec::Write(');b=s.index('int NoAudioCodec::Read(',a)
 chunk=s[a:b].replace('buffer(samples)','buffer(samples * 2)').replace('buffer[i] =','buffer[2*i] = buffer[2*i+1] =').replace('samples * sizeof(int32_t)','samples * 2 * sizeof(int32_t)').replace('bytes_written / sizeof(int32_t)','bytes_written / (2 * sizeof(int32_t))')
 s=s[:a]+chunk+s[b:];p.write_text(s)
-# Keep motor GPIO4/5/6/7 at LOW before peripherals. No native motor motion tools in this voice build.
+# Keep motor GPIO4/5/6/7 LOW before peripherals; v1.1 driver initializes later.
 edit('main/main.cc','    // Initialize the default event loop','    const gpio_num_t motors[]={GPIO_NUM_4,GPIO_NUM_5,GPIO_NUM_6,GPIO_NUM_7};\n    for(auto pin:motors){gpio_set_level(pin,0);gpio_set_direction(pin,GPIO_MODE_OUTPUT);}\n    // Initialize the default event loop')
 edit('main/main.cc','        ESP_ERROR_CHECK(nvs_flash_erase());\n        ret = nvs_flash_init();','        ESP_LOGE(TAG, "NVS retained; no automatic erase. Recover configuration explicitly if needed.");')
 edit('main/main.cc','Erasing NVS flash to fix corruption','NVS initialization requires recovery; preserving data')
@@ -52,10 +52,13 @@ edit('main/application.cc','cJSON_IsTrue(use_llm) || (use_llm == nullptr)','noti
 edit('main/CMakeLists.txt','add_custom_target(lang_header ALL\n    DEPENDS ${LANG_HEADER}\n)','add_custom_target(lang_header ALL\n    DEPENDS ${LANG_HEADER}\n)\nadd_dependencies(${COMPONENT_LIB} lang_header)')
 
 font=vn/board/'font-vn.ttf';font.write_bytes(base64.b64decode((root/'profile/font-vn.ttf.b64').read_text()))
-subprocess.run(['npx','--yes','--package','lv_font_conv@1.5.3','lv_font_conv','--font',str(font),'--size','14','--bpp','4','--format','lvgl','--range','0x20-0x17F,0x1EA0-0x1EF9','--no-compress','-o',str(vn/board/'font_teo_vn_14.c')],check=True)
+subprocess.run(['npx','--yes','--package','lv_font_conv@1.5.3','lv_font_conv','--font',str(font),'--size','14','--bpp','4','--format','lvgl','--range','0x20-0x17F,0x1EA0-0x1EF9,0x2190-0x2193','--no-compress','-o',str(vn/board/'font_teo_vn_14.c')],check=True)
 assert 'font_teo_vn_14' in (vn/board/'font_teo_vn_14.c').read_text()
 # Pin-map compile contract.
 pins=[4,5,6,7,17,15,16,13,18,8,12,11,10,9,14,38,39,40,1,2,41]
 assert len(pins)==len(set(pins))
 assert not any(x in [26,27,28,29,30,31,32,33,34,35,36,37]for x in pins)
-print('PASS pinned VN source; fixed GPIO, motor LOW, PCM stereo/MIC LEFT, Vietnamese LVGL font, no SD/touch/sample lamp/NVS erase')
+print('PASS pinned VN source; fixed GPIO, boot motor LOW, PCM stereo/MIC LEFT, Vietnamese LVGL font, no SD/touch/sample lamp/NVS erase')
+
+
+subprocess.run([sys.executable,str(root/"scripts/upgrade_v11.py"),str(vn)],check=True)

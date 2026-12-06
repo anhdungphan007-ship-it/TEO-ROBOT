@@ -1,0 +1,80 @@
+#include "teo_motor.h"
+#include "teo_motor_policy.h"
+#include "mcp_server.h"
+#include "settings.h"
+#include <driver/ledc.h>
+#include <driver/gpio.h>
+#include <esp_timer.h>
+#include <esp_event.h>
+#include <esp_wifi.h>
+#include <esp_log.h>
+#ifndef TEO_HOST_TEST
+#include <esp_psram.h>
+#include <esp_heap_caps.h>
+#endif
+#include <mutex>
+#include <cstdio>
+namespace {
+std::mutex mu;
+teo::Engine engine;
+esp_timer_handle_t timer=nullptr;
+bool ready=false;
+int64_t Now(){return esp_timer_get_time()/1000;}
+const int pins[]={4,5,6,7};
+void Low(){for(int p:pins)gpio_set_level(static_cast<gpio_num_t>(p),0);}
+void Write(){
+    int values[]={std::max(engine.left,0),std::max(-engine.left,0),std::max(engine.right,0),std::max(-engine.right,0)};
+    bool failed=false;
+    // Clear inactive legs first, before enabling the opposite legs.
+    for(int pass=0;pass<2;pass++)for(int i=0;i<4;i++)if((values[i]==0)==(pass==0)){
+        auto ch=static_cast<ledc_channel_t>(i);
+        if(ledc_set_duty(LEDC_LOW_SPEED_MODE,ch,values[i]*1023/100)!=ESP_OK || ledc_update_duty(LEDC_LOW_SPEED_MODE,ch)!=ESP_OK)failed=true;
+    }
+    if(failed){engine.fault=true;engine.Stop(Now());for(int i=0;i<4;i++)ledc_stop(LEDC_LOW_SPEED_MODE,static_cast<ledc_channel_t>(i),0);Low();}
+}
+void Tick(void*){std::lock_guard<std::mutex> lock(mu);engine.Tick(Now());Write();}
+void Disconnect(void*,esp_event_base_t,int32_t,void*){TeoMotor::Session(false);}
+std::string StatusLocked(){
+    const char* state=engine.fault?"Lỗi driver":engine.Moving()?(engine.target_left>0&&engine.target_right>0?"Đang tiến ↑":engine.target_left<0&&engine.target_right<0?"Đang lùi ↓":engine.target_left<0?"Quay trái ←":"Quay phải →"):"Đã dừng";
+    char b[320];snprintf(b,sizeof(b),"%s\nPWM %d/%d %lldms\nTốc độ đặt:%d%%; chỉ xác nhận PWM, chưa có encoder",state,engine.left,engine.right,static_cast<long long>(std::max<int64_t>(0,engine.deadline-Now())),engine.speed);return b;
+}
+}
+namespace TeoMotor {
+void Init(){
+    std::lock_guard<std::mutex> lock(mu);if(ready)return;Low();
+#ifndef TEO_HOST_TEST
+    ESP_LOGI("TeoMotor", "PSRAM bytes=%u internal free=%u largest=%u", static_cast<unsigned>(esp_psram_get_size()), static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)), static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)));
+#endif
+    Settings s("teo_motor_v11",false);
+    engine.trim_left=std::clamp(s.GetInt("trim_left",100),50,100);engine.trim_right=std::clamp(s.GetInt("trim_right",100),50,100);
+    engine.invert_left=s.GetInt("invert_left",0)!=0;engine.invert_right=s.GetInt("invert_right",0)!=0;
+    ledc_timer_config_t t={};t.speed_mode=LEDC_LOW_SPEED_MODE;t.duty_resolution=LEDC_TIMER_10_BIT;t.timer_num=LEDC_TIMER_0;t.freq_hz=15000;t.clk_cfg=LEDC_AUTO_CLK;
+    esp_err_t err=ledc_timer_config(&t);
+    for(int i=0;i<4 && err==ESP_OK;i++){
+        ledc_channel_config_t c={};c.gpio_num=pins[i];c.speed_mode=LEDC_LOW_SPEED_MODE;c.channel=static_cast<ledc_channel_t>(i);c.timer_sel=LEDC_TIMER_0;c.duty=0;
+        err=ledc_channel_config(&c);
+    }
+    if(err==ESP_OK){esp_timer_create_args_t args={};args.callback=Tick;args.name="teo_motor_safety";err=esp_timer_create(&args,&timer);if(err==ESP_OK)err=esp_timer_start_periodic(timer,10000);}
+    if(err==ESP_OK)err=esp_event_handler_register(WIFI_EVENT,WIFI_EVENT_STA_DISCONNECTED,Disconnect,nullptr);
+    if(err==ESP_OK)err=esp_event_handler_register(IP_EVENT,IP_EVENT_STA_LOST_IP,Disconnect,nullptr);
+    engine.fault=err!=ESP_OK;ready=true;if(engine.fault){engine.Stop(Now());for(int i=0;i<4;i++)ledc_stop(LEDC_LOW_SPEED_MODE,static_cast<ledc_channel_t>(i),0);Low();ESP_LOGE("TeoMotor","Driver initialization failed: %s",esp_err_to_name(err));}
+}
+void Session(bool open){std::lock_guard<std::mutex> lock(mu);engine.Session(open,Now());if(ready)Write();}
+void Stop(){std::lock_guard<std::mutex> lock(mu);engine.Stop(Now());if(ready)Write();}
+void Listen(bool on){std::lock_guard<std::mutex> lock(mu);engine.Listen(on,Now());}
+void Vad(bool speaking){if(!speaking)return;std::lock_guard<std::mutex> lock(mu);engine.Vad(Now());}
+void Stt(const std::string& text){std::lock_guard<std::mutex> lock(mu);engine.Stt(text,Now());if(ready)Write();}
+void Speaker(){std::lock_guard<std::mutex> lock(mu);engine.Speaker(Now());}
+uint64_t Ticket(){std::lock_guard<std::mutex> lock(mu);return engine.generation;}
+bool ValidTicket(uint64_t t){std::lock_guard<std::mutex> lock(mu);return t==engine.generation;}
+std::string Status(){std::lock_guard<std::mutex> lock(mu);return StatusLocked();}
+void RegisterTools(){
+    auto& m=McpServer::GetInstance();
+    m.AddTool("self.motor.execute","Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay trái/phải, nhanh/chậm hơn, tốc độ 0–40%, thời gian tối đa 3 giây. Firmware tự kiểm tra câu lệnh và quyền dùng một lần; không tự suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",PropertyList(),[](const PropertyList& properties)->ReturnValue{
+        const auto ticket=std::stoull(properties["_teo_ticket"].value<std::string>());
+        std::lock_guard<std::mutex> lock(mu);bool ok=engine.Execute(ticket,Now());if(ready)Write();return std::string(ok?"Đã nhận lệnh. ":"Từ chối: không có quyền STT mới hợp lệ hoặc đang chạy. ")+StatusLocked();
+    });
+    m.AddTool("self.motor.stop","Dừng motor ngay; xóa mọi quyền chạy đang chờ.",PropertyList(),[](const PropertyList&)->ReturnValue{Stop();return Status();});
+    m.AddTool("self.motor.get_status","Trạng thái PWM thực đã xuất, thời gian còn lại, tốc độ đặt; không xác nhận bánh xe quay.",PropertyList(),[](const PropertyList&)->ReturnValue{return Status();});
+}
+}

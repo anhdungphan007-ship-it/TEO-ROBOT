@@ -1,0 +1,90 @@
+#pragma once
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <utility>
+
+namespace teo {
+enum class Action { None, Forward, Backward, Left, Right, Stop, Faster, Slower, Speed, Status };
+struct Command { Action action=Action::None; int ms=200; int speed=25; };
+// Deliberately closed grammar: unknown, questions, negations and quotations fail closed.
+// STT can punctuate an imperative with a full stop. Never strip question/quote marks.
+inline std::string Normalize(std::string s) {
+    const std::pair<const char*,const char*> upper[]={{"T","t"},{"Đ","đ"},{"L","l"},{"Q","q"},{"D","d"},{"H","h"},{"C","c"},{"B","b"},{"V","v"},{"N","n"},{"K","k"}};
+    for (auto p:upper) { size_t i=0; while((i=s.find(p.first,i))!=std::string::npos){s.replace(i,std::string(p.first).size(),p.second);i+=std::string(p.second).size();} }
+    while(!s.empty() && (s.back()==' ' || s.back()=='.' || s.back()=='!')) s.pop_back();
+    while(!s.empty() && s.front()==' ') s.erase(0,1);
+    for(auto p:{"tèo ơi, ","tèo ơi ","tèo, ","tèo ","hãy ","cho robot "}) if(s.rfind(p,0)==0){s.erase(0,std::string(p).size());break;}
+    for(auto p:{" giúp tao"," giúp tôi"," nhé"," đi"}) {std::string t=p;if(s.size()>t.size() && s.compare(s.size()-t.size(),t.size(),t)==0){s.resize(s.size()-t.size());break;}}
+    return s;
+}
+inline Command Parse(std::string s) {
+    s=Normalize(s); Command c;
+    for(auto p:{" hai giây"," 2 giây"," một giây"," 1 giây"," ba giây"," 3 giây"}) {
+        std::string t=p;if(s.size()>t.size() && s.compare(s.size()-t.size(),t.size(),t)==0){c.ms=(t==" hai giây"||t==" 2 giây")?2000:(t==" ba giây"||t==" 3 giây")?3000:1000;s.resize(s.size()-t.size());break;}
+    }
+    if(s=="tiến"||s=="tiến lên"||s=="đi tới"||s=="đi thẳng") c.action=Action::Forward;
+    else if(s=="lùi"||s=="lùi lại"||s=="đi lùi") c.action=Action::Backward;
+    else if(s=="quay trái"||s=="rẽ trái") c.action=Action::Left;
+    else if(s=="quay phải"||s=="rẽ phải") c.action=Action::Right;
+    else if(s=="dừng"||s=="dừng ngay"||s=="dừng lại") c.action=Action::Stop;
+    else if(s=="đi nhanh hơn"||s=="nhanh hơn"||s=="tăng tốc") c.action=Action::Faster;
+    else if(s=="đi chậm hơn"||s=="chậm hơn"||s=="giảm tốc") c.action=Action::Slower;
+    else if(s=="kiểm tra trạng thái motor"||s=="trạng thái motor") c.action=Action::Status;
+    else for(int n=0;n<=40;n++) if(s=="đặt tốc độ "+std::to_string(n)+" phần trăm" || s=="tốc độ "+std::to_string(n)+"%" || s=="đặt tốc độ "+std::to_string(n)+"%") {c.action=Action::Speed;c.speed=n;break;}
+    return c;
+}
+struct Engine {
+    bool online=false, listening=false, fault=false, grant=false, vad=false, seen=false;
+    int speed=25, left=0, right=0, target_left=0,target_right=0;
+    int trim_left=100,trim_right=100; bool invert_left=false,invert_right=false;
+    int last_left=0,last_right=0;
+    int64_t deadline=0, quiet_until=0, vad_at=0, grant_until=0, dead_until=0, stopped_at=0;
+    uint64_t generation=1; Command command;
+    static int Sign(int n){return (n>0)-(n<0);}
+    bool Moving()const{return deadline!=0;}
+    void Invalidate(){grant=false;vad=false;seen=false;++generation;}
+    void Stop(int64_t now){
+        if(left)last_left=Sign(left);
+        if(right)last_right=Sign(right);
+        if(Moving() || left || right)stopped_at=now;
+        left=right=target_left=target_right=0;deadline=0;Invalidate();
+    }
+    void Session(bool open,int64_t now){Stop(now);online=open;listening=false;}
+    void Listen(bool on,int64_t now){listening=on;vad=false;seen=false;if(!on)Invalidate();quiet_until=std::max(quiet_until,now+1500);}
+    void Speaker(int64_t now){quiet_until=now+1500;Invalidate();}
+    void Vad(int64_t now){if(online && listening && now>=quiet_until){vad=true;seen=false;vad_at=now;InvalidateGrant();}}
+    void InvalidateGrant(){grant=false;++generation;}
+    bool Stt(const std::string& text,int64_t now){
+        if(!online||!listening||!vad||seen||now<quiet_until||now-vad_at>10000)return false;
+        seen=true;InvalidateGrant();command=Parse(text);
+        if(command.action==Action::Stop){Stop(now);return true;}
+        if(command.action==Action::None)return false;
+        grant=true;grant_until=now+5000;return true;
+    }
+    bool Execute(uint64_t ticket,int64_t now){
+        if(ticket!=generation||!grant||!online||fault||now>grant_until)return false;
+        grant=false;++generation;
+        auto c=command;
+        if(c.action==Action::Faster||c.action==Action::Slower||c.action==Action::Speed){
+            // Changes the next movement's speed. Never extends an active deadline.
+            speed=std::clamp(c.action==Action::Speed?c.speed:speed+(c.action==Action::Faster?5:-5),0,40);return true;
+        }
+        if(c.action==Action::Status)return true;
+        if(Moving())return false; // No queue, replacement or duration accumulation.
+        int l=0,r=0;
+        switch(c.action){case Action::Forward:l=r=1;break;case Action::Backward:l=r=-1;break;case Action::Left:l=-1;r=1;break;case Action::Right:l=1;r=-1;break;default:return false;}
+        l*=invert_left?-1:1;r*=invert_right?-1:1;
+        bool reverse=(last_left && l!=last_left)||(last_right&&r!=last_right);
+        dead_until=reverse?std::max(now,stopped_at+150):now;
+        target_left=l*std::clamp(speed*trim_left/100,0,40);target_right=r*std::clamp(speed*trim_right/100,0,40);
+        deadline=now+std::clamp(c.ms,1,3000);return true;
+    }
+    void Tick(int64_t now){
+        if(!online||fault||(deadline && now>=deadline)){Stop(now);return;}
+        if(!deadline||now<dead_until)return;
+        auto ramp=[](int value,int target){return value<target?std::min(value+2,target):std::max(value-2,target);};
+        left=ramp(left,target_left);right=ramp(right,target_right);
+    }
+};
+}

@@ -1,0 +1,16 @@
+#pragma once
+#include <cstdint>
+#include <string>
+namespace TeoMotor {
+void Init();
+void RegisterTools();
+void Session(bool open);
+void Stop();
+void Listen(bool enabled);
+void Vad(bool speaking);
+void Stt(const std::string& text);
+void Speaker();
+uint64_t Ticket();
+bool ValidTicket(uint64_t ticket);
+std::string Status();
+}
