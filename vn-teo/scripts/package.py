@@ -50,6 +50,7 @@ shutil.copy(root/'docs/RELEASE-NOTES.md',out/'RELEASE-NOTES.md')
 # Compare actual table/assets to immutable v1.0 release digests observed via GitHub API.
 assert hashlib.sha256((out/'partition-table.bin').read_bytes()).hexdigest()=='11df2f64ac8d251499510ec2339635e37d7496d74a0abdd467f71dbca6921d0a', 'Native v1.0 partition mismatch'
 report['partition_identical_to_v1']=True
+report['assets_pin']=json.loads((build/'teo-assets-pin.json').read_text())
 report['assets_identical_to_v1']=hashlib.sha256((out/'assets.bin').read_bytes()).hexdigest()=='45e97ec886ceedde7666dd1c266f5417feef63083c7273852f02592253e84e2d'
 report['app_only_compatible_from_native_v1']=report['assets_identical_to_v1']
 report['upgrade_from_v1_native_http_uploader_layout_compatible']=report['app_only_compatible_from_native_v1']

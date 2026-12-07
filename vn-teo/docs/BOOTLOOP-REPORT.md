@@ -18,6 +18,10 @@ v1.1.2 còn giữ nguyên JSON Releases tới262144B và cây cJSON chứa toàn
 - Retry30/60/120/...giây, tối đa30phút. Kiểm tra thành công tiếp theo sau30phút; yêu cầu giọng nói giữ nguyên. Catch-all và báo lỗi không ném exception ra worker. Không restart trong đường kiểm tra lỗi; restart chỉ sau cài app đã xác minh thành công.
 - Boot health phân biệt layout4MB/nativeassets với layout6MB/khôngassets. Thiếu assets không tự làm rollback; vẫn từ chối gói signedOTA sai layout. Không đổi partition, bootloader, MIC/DAC, GPIO, NVS hoặc account.
 
+## Bảo toàn assets khi đóng gói
+
+Lần compile đầu thành công nhưng hash assets sinh lại không khớp bản nền, nên bước đóng gói chặn phát hành. Trình pack model upstream dùng os.walk không sắp xếp; thứ tự file có thể làm thay đổi binary. Pipeline nay ghim chính xác assets322459byte từ Releasev1.1.2 bằng SHA25645e97ec8..., vẫn giữ nguyên assertion tương thích. File này chỉ dùng kiểm tra tham chiếu trong CI, không phát hành hay ghi assets lên robot6MB. Mã runtime không đổi cho lần sửa đóng gói này.
+
 ## Kiểm thử
 
 Host HAL biên dịch trực tiếp implementation Http/Text của firmware, bơm URL redirect dài, TLS/init/header lỗi, header/Location quá dài, mạng ngắt/truncated, manifest quá lớn, thiếu PSRAM từng allocation, std::bad_alloc, deadline và redirect không tin cậy/vòng lặp. Kiểm tra giải phóng client/buffer sau mọi lỗi, resource/backoff/layout. Kiểm thử RSA/tamper/size/version và motor/audio cũ giữ nguyên.
