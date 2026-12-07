@@ -24,6 +24,11 @@ with tempfile.TemporaryDirectory()as tmp:
   if out.exists():
    for f in json.loads(out.read_text()):
     secret=f.get('Secret','');line=f.get('Match','')
+    filename=Path(f.get('File',''));label_file=labels.get(filename.name,'')
+    # apksigner public certificate fingerprints are verification metadata, not API credentials.
+    if f.get('RuleID')=='generic-api-key' and label_file=='v0.3.1/APK-VERIFY.txt' and re.fullmatch(r'[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',secret):
+     source=filename.read_text().splitlines();row=source[f['StartLine']-1]
+     if re.fullmatch(r'Signer #\d+ certificate (?:SHA-256|SHA-1|MD5) digest: [a-fA-F0-9]+',row.strip()):continue
     findings.append({'scope':label,'rule':f.get('RuleID'),'file':labels.get(Path(f.get('File','')).name,f.get('File')),'commit':f.get('Commit',''),'secret_length':len(secret),'secret_sha256':hashlib.sha256(secret.encode()).hexdigest(),'match_length':len(line),'is_format_placeholder':secret in ('%s','%.*s','your-token-here','your_api_key_here'),'is_code_identifier':bool(re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9:<>.()]{15,100}',secret))})
  scan('git',root,'all Git history/branches/tags/PR refs')
  releases=[]
@@ -62,6 +67,10 @@ with tempfile.TemporaryDirectory()as tmp:
    with response:raw=response.read(64*1024*1024+1)
    assert len(raw)==a['size'];inspect(raw,release['tag_name']+'/'+a['name']);assets+=1
  scan('dir',folder,'all published firmware/assets including nested ZIP')
+ if os.environ.get('SECURITY_SCAN_DIST'):
+  for file in (root/'vn-teo/dist').iterdir():
+   if file.is_file():inspect(file.read_bytes(),'new-build/'+file.name)
+  scan('dir',folder,'all release assets plus newly built distribution')
  report={'passed':not findings,'git_history_scanned':True,'release_count':len(releases),'asset_count':assets,'scanner':'gitleaks8.30.1 verified SHA256','isolated_tls_delimiter_constants':marker_constants,'findings':findings,'scope':'TEO-ROBOT only; not runtime NVS on the physical robot'}
  (root/'security-audit.json').write_text(json.dumps(report,indent=2))
  print(json.dumps(report,indent=2))
