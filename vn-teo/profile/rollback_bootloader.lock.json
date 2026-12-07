@@ -1,0 +1,8 @@
+{
+  "repository": "anhdungphan007-ship-it/TEO-ROBOT",
+  "release": "teo-xiaozhi-vn-v1.1.1",
+  "asset": "bootloader.bin",
+  "sha256": "24e49d8d3c86dc61416fcd6eaa6b25324ffdb528966688db85c28b65f8ec0712",
+  "bytes": 22512,
+  "compatibility": "native-v111-rollback"
+}
