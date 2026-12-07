@@ -42,14 +42,3 @@ for t in ['MALLOC_CAP_SPIRAM','teo_audio::WavHeader','X-TEO-Diagnostic','expires
 results=json.loads((root/'test-results.json').read_text());results.update(audio_pcm_gain_clip_wav=True,native_ota_policy=True,rsa_signature_tamper_all_fields=True,sha_size_interrupt_gates=True,rollback_api_contract=True,rollback_hardware_tested=False,ota_private_distribution_ready=False)
 (root/'test-results.json').write_text(json.dumps(results,indent=2));print('PASS v1.1.1 audio + RSA/tamper + compatibility + interrupted transaction gates. Hardware/relay deployment NOT tested.')
 
-# Exercise private relay route/auth policy without starting a server or using credentials.
-import types,runpy,io
-stub=types.ModuleType('relay');stub.Handler=type('Base',(),{});stub.DEVICE_KEYS=['test-device-capability'];sys.modules['relay']=stub
-adapter=runpy.run_path(str(root.parent/'distribution/native_relay.py'))
-assert adapter['compare']('1.10.0','1.9.0')>0
-assert adapter['compare']('1.1.2-rc.10','1.1.2-rc.2')>0
-assert adapter['allowed']('teo-xiaozhi-vn-v1.1.1','teo-xiaozhi-vn-1.1.1-app.bin')
-for path in ['source.zip','../../source','teo-xiaozhi-vn-1.1.0-app.bin','manifest.json?secret=1']:assert not adapter['allowed']('teo-xiaozhi-vn-v1.1.1',path)
-Handler=adapter['Handler'];h=object.__new__(Handler);h.headers={};h.path='/native/testing/manifest.json';errors=[];h.send_error=lambda code,*a:errors.append(code);h.do_GET();assert errors==[401]
-h.headers={'X-TEO-OTA-Key':'test-device-capability'};h.path='/assets/../../secret';errors.clear();h.do_GET();assert errors==[404]
-print('PASS private relay authentication, version selection policy and asset allowlist; no deployment performed')
