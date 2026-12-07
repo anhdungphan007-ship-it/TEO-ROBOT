@@ -1,3 +1,11 @@
+# Current task v1.1.2 Public OTA (supersedes conflicting historical scopes below)
+- Owner explicitly authorizes making only TEO-ROBOT Public after auditing complete Git history and Release assets. Branch feature/xiaozhi-vn-v1.1.2-public-ota inherits native v1.1.1 f26c53f. Do not delete old releases.
+- GitHub-hosted Ubuntu/IDF5.5.1, no ASUS. Keep current native AI/MIC/DAC/TFT/two voice motors and all GPIO. Do not activate absent servo/HC-SR04.
+- Public Stable-only signed app OTA, no PAT/relay on ESP; boot and30min, genuine voice request may install when safe. Preserve RSA public key and existing signing Secret. Confirm actual boot/partition/assets hash; preserve v1.1.1 rollback bootloader exactly. NVS/data unchanged. No early mark-valid before health check.
+- Stop/inhibit motor on OTA. Defer moving/audio active/unassured power. No voltage sensor: explicitly distinguish user UPS attestation from measured supply. No hardware success claims from host tests/build.
+- Audio jitter360ms/maxwait500ms is a software policy; measure starvation/queue counters and listen on robot to validate improvement. Keep certificate verification/watchdogs.
+- No Actions artifacts or new paid services; sanitized reports via job outputs and Release assets only. Factory merged BIN is never a configuration-preserving upgrade.
+
 # Current task: native Xiaozhi VN for existing TEO pins
 - User supplied IOT-AI-VN/xiaozhi-esp32_vietnam and authorized customize/build BIN for current wiring; branch feature/xiaozhi-vn-teo-pins. Pin upstream 137deb6791a93e4571dc6e183d1c0960ed8b22af; patch profile in vn-teo/. Do not replace existing TEO application sources.
 - Build only GitHub-hosted Ubuntu one board with fixed IDF; preserve old releases and private repository. No ASUS, no artifacts, no embedded credentials.
