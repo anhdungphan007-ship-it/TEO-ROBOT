@@ -407,7 +407,9 @@ void Worker(void *) {
           {next=now+5000000;State("Chờ Wi-Fi hoặc chờ kết thúc kiểm thử âm thanh");}
       }
       if ((install_now.load() || auto_install.load()) && !candidate.empty()) {
-        if (!Quiet()) {
+        if (!health_done) {
+          State("Chờ hoàn tất kiểm tra sức khỏe sau khởi động");
+        } else if (!Quiet()) {
           if (install_now.load())
             State("Chờ kết thúc hội thoại để cập nhật");
         } else if (now > power_until && (!ups_attested.load() || esp_reset_reason()==ESP_RST_BROWNOUT)) {
@@ -422,6 +424,7 @@ void Worker(void *) {
         State("Chưa có bản mới đã xác minh để cài");
     } catch (const std::exception &e) {
       State(e.what());
+      next=std::min(next,now+60000000);
       busy = false;
       TeoMotor::EndMaintenance(3);
       install_now = false;
