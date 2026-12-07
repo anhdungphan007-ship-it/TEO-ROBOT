@@ -1,4 +1,6 @@
 #include "teo_ota.h"
+#include "teo_public_policy.h"
+#include <strings.h>
 #include "application.h"
 #include "audio_codec.h"
 #include "board.h"
@@ -36,12 +38,13 @@
 extern const char teo_ota_pub_start[] asm("_binary_teo_ota_public_pem_start");
 namespace {
 std::atomic<bool> busy{false}, check_now{true}, install_now{false},
-    auto_install{false};
+    auto_install{true};
+std::atomic<bool> ups_attested{false};
 std::atomic<int64_t> power_until{0}, last_stt{0};
 std::atomic<int> boot_verified{-1};
 std::atomic<bool> source_configured{false};
 std::mutex mu;
-std::string state = "Chưa kiểm tra", base, key, channel = "testing";
+std::string state = "Chưa kiểm tra", base, key, channel = "stable";
 int progress = 0;
 constexpr const char *layout =
     "11df2f64ac8d251499510ec2339635e37d7496d74a0abdd467f71dbca6921d0a";
@@ -69,56 +72,48 @@ std::string ReadState() {
   std::lock_guard<std::mutex> lock(mu);
   return state;
 }
+// Explicit bounded HTTPS redirects; no credential is sent to GitHub or CDN.
 struct Http {
-  esp_http_client_handle_t h = nullptr;
-  Http(const std::string &url, const std::string &cap) {
-    esp_http_client_config_t c = {};
-    c.url = url.c_str();
-    c.crt_bundle_attach = esp_crt_bundle_attach;
-    c.timeout_ms = 10000;
-    c.disable_auto_redirect = true;
-    c.buffer_size = 2048;
-    h = esp_http_client_init(&c);
-    if (!h)
-      throw std::runtime_error("Không tạo được HTTPS");
-    if (!cap.empty())
-      esp_http_client_set_header(h, "X-TEO-OTA-Key", cap.c_str());
-    if (esp_http_client_open(h, 0) != ESP_OK) {
-      esp_http_client_cleanup(h);
-      h = nullptr;
-      throw std::runtime_error("Không mở được HTTPS");
-    }
-    esp_http_client_fetch_headers(h);
-    if (esp_http_client_get_status_code(h) != 200) {
-      esp_http_client_close(h);
-      esp_http_client_cleanup(h);
-      h = nullptr;
-      throw std::runtime_error("Nguồn OTA trả lỗi HTTP");
+  esp_http_client_handle_t h=nullptr;
+  std::string location;
+  Http(std::string url,const std::string&) {
+    for(int redirect=0;redirect<=4;redirect++){
+      if(!teo_public::AllowedUrl(url))throw std::runtime_error("OTA URL/redirect ngoài GitHub HTTPS");
+      esp_http_client_config_t c={};c.url=url.c_str();c.crt_bundle_attach=esp_crt_bundle_attach;
+      c.timeout_ms=10000;c.disable_auto_redirect=true;c.buffer_size=4096;c.user_data=this;
+      c.event_handler=[](esp_http_client_event_t* e)->esp_err_t {
+        if(e->event_id==HTTP_EVENT_ON_HEADER&&e->header_key&&e->header_value&&!strcasecmp(e->header_key,"Location"))static_cast<Http*>(e->user_data)->location=e->header_value;
+        return ESP_OK;
+      };
+      location.clear();h=esp_http_client_init(&c);if(!h)throw std::runtime_error("Không tạo được HTTPS");
+      esp_http_client_set_header(h,"User-Agent","TEO-public-OTA");
+      esp_http_client_set_header(h,"Accept","application/vnd.github+json");
+      auto err=esp_http_client_open(h,0);if(err!=ESP_OK){Close();throw std::runtime_error("Không mở được HTTPS");}
+      esp_http_client_fetch_headers(h);int status=esp_http_client_get_status_code(h);
+      if(status==200)return;
+      std::string next=location;Close();
+      if((status==301||status==302||status==303||status==307||status==308)&&redirect<4&&teo_public::AllowedUrl(next)){url=next;continue;}
+      throw std::runtime_error("GitHub OTA HTTP "+std::to_string(status));
     }
   }
-  ~Http() {
-    if (h) {
-      esp_http_client_close(h);
-      esp_http_client_cleanup(h);
-    }
-  }
-  int Read(char *b, int n) { return esp_http_client_read(h, b, n); }
+  void Close(){if(h){esp_http_client_close(h);esp_http_client_cleanup(h);h=nullptr;}}
+  ~Http(){Close();}
+  int Read(char*b,int n){return esp_http_client_read(h,b,n);}
 };
-std::string Text(const std::string &url) {
-  Http h(url, key);
-  std::string s;
-  std::array<char, 1024> b;
-  for (;;) {
-    int n = h.Read(b.data(), b.size());
-    if (n < 0)
-      throw std::runtime_error("Mất kết nối manifest");
-    if (!n)
-      break;
-    if (s.size() + n > 16384)
-      throw std::runtime_error("Manifest quá lớn");
-    s.append(b.data(), n);
-  }
-  return s;
+std::string Text(const std::string&url,size_t limit=16384){
+ Http h(url,"");std::string s;std::array<char,2048>b;
+ for(;;){int n=h.Read(b.data(),b.size());if(n<0)throw std::runtime_error("Mất kết nối HTTPS");if(!n)break;if(s.size()+n>limit)throw std::runtime_error("JSON vượt giới hạn");s.append(b.data(),n);}return s;
+}
+std::map<std::string,std::string> Verify(const std::string&);
+std::map<std::string,std::string> Latest(){
+ auto text=Text("https://api.github.com/repos/anhdungphan007-ship-it/TEO-ROBOT/releases/latest",262144);
+ std::unique_ptr<cJSON,decltype(&cJSON_Delete)>j(cJSON_Parse(text.c_str()),cJSON_Delete);
+ if(!j||!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(j.get(),"draft"))||!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(j.get(),"prerelease")))throw std::runtime_error("Không phải Release Stable đã phát hành");
+ auto tag=cJSON_GetObjectItemCaseSensitive(j.get(),"tag_name");if(!cJSON_IsString(tag))throw std::runtime_error("Thiếu release tag");
+ std::string name=tag->valuestring;
+ auto m=Verify(Text("https://github.com/anhdungphan007-ship-it/TEO-ROBOT/releases/download/"+name+"/manifest.json"));
+ if(!teo_public::ReleaseAllowed(false,false,name,m.at("version"))||m.at("channel")!="stable")throw std::runtime_error("Release/manifest không khớp Stable");
+ return m;
 }
 std::map<std::string, std::string> Verify(const std::string &text) {
   std::unique_ptr<cJSON, decltype(&cJSON_Delete)> j(cJSON_Parse(text.c_str()),
@@ -234,7 +229,7 @@ void Install(const std::map<std::string, std::string> &m) {
   if (!Layout() || !Boot())
     throw std::runtime_error(
         "Cần nạp USB bootloader rollback đúng bản, giữ partition/NVS");
-  if (esp_timer_get_time() > power_until)
+  if (esp_timer_get_time() > power_until && (!ups_attested.load() || esp_reset_reason()==ESP_RST_BROWNOUT))
     throw std::runtime_error(
         "Cần nói: xác nhận nguồn ổn định. Không có cảm biến đo pin");
   if (!Quiet())
@@ -267,7 +262,7 @@ void Install(const std::map<std::string, std::string> &m) {
   if (file.find_first_of("/?#") != std::string::npos ||
       file != "teo-xiaozhi-vn-" + m.at("version") + "-app.bin")
     throw std::runtime_error("Tên firmware không hợp lệ");
-  Http http(base + "/assets/" + m.at("release") + "/" + file, key);
+  Http http(m.at("url"), "");
   esp_ota_handle_t handle = 0;
   if (esp_ota_begin(part, expected, &handle) != ESP_OK)
     throw std::runtime_error("Không mở được slot OTA");
@@ -291,7 +286,7 @@ void Install(const std::map<std::string, std::string> &m) {
     int percent = 100 * received / expected;
     if (percent / 5 != last) {
       last = percent / 5;
-      State("Đang tải firmware", percent);
+      State("Đang tải firmware " + std::to_string(percent) + "%", percent);
     }
   }
   char extra;
@@ -352,30 +347,11 @@ void Console(void *) {
       });
       continue;
     }
-    constexpr const char *prefix = "TEO_OTA_CONFIG ";
-    if (strncmp(line, prefix, strlen(prefix)))
-      continue;
-    std::unique_ptr<cJSON, decltype(&cJSON_Delete)> j(
-        cJSON_Parse(line + strlen(prefix)), cJSON_Delete);
-    if (!j)
-      continue;
-    auto url = cJSON_GetObjectItemCaseSensitive(j.get(), "relay_url");
-    auto cap = cJSON_GetObjectItemCaseSensitive(j.get(), "relay_key");
-    if (!cJSON_IsString(url) || !cJSON_IsString(cap)) {
-      continue;
+    if(!strcmp(line,"TEO_OTA_UPS_STABLE\n")||!strcmp(line,"TEO_OTA_UPS_STABLE\r\n")){
+      Settings p("teo_ota_v111",true);p.SetInt("ups_attested",1);ups_attested=true;
+      ESP_LOGI("TeoOTA","UPS attestation saved; voltage is not measured");
     }
-    std::string u = url->valuestring, k = cap->valuestring;
-    while (!u.empty() && u.back() == '/')
-      u.pop_back();
-    if (!teo_ota::Https(u) || k.size() < 16 || k.size() > 128 ||
-        k.find_first_of("\r\n") != std::string::npos)
-      continue;
-    Settings s("teo_ota_v111", true);
-    s.SetString("relay_url", u);
-    s.SetString("relay_key", k);
-    check_now = true;
-    ESP_LOGI("TeoOTA", "Đã lưu cấu hình relay; không in khóa đọc");
-    memset(line, 0, sizeof(line));
+    memset(line,0,sizeof(line));
   }
 }
 void Worker(void *) {
@@ -414,19 +390,11 @@ void Worker(void *) {
       if (check_now.exchange(false) || now >= next) {
         next = now + 1800000000LL;
         Settings s("teo_ota_v111", false);
-        base = s.GetString("relay_url", "");
-        key = s.GetString("relay_key", "");
-        channel = s.GetString("channel", "testing");
-        source_configured = teo_ota::Https(base) && !key.empty();
-        if (channel != "testing" && channel != "stable")
-          channel = "testing";
-        if (!teo_ota::Https(base) || key.empty()) {
-          State("Repo Private: chưa cấu hình relay HTTPS và khóa đọc thiết bị");
-          candidate.clear();
-        } else if (WifiStation::GetInstance().IsConnected() &&
-                   !TeoAudio::Busy()) {
-          State("Đang kiểm tra cập nhật", 0);
-          auto m = Verify(Text(base + "/native/" + channel + "/manifest.json"));
+        base="https://github.com/anhdungphan007-ship-it/TEO-ROBOT";key.clear();channel="stable";
+        source_configured=true;
+        if (WifiStation::GetInstance().IsConnected() && !TeoAudio::Busy()) {
+          State("Đang kiểm tra GitHub Stable",0);
+          auto m=Latest();
           if (!teo_ota::Compatible(m, esp_app_get_description()->version,
                                    channel)) {
             candidate.clear();
@@ -436,16 +404,16 @@ void Worker(void *) {
             State("Có firmware mới: " + candidate.at("version"));
           }
         } else
-          State("Chờ Wi-Fi hoặc chờ kết thúc kiểm thử âm thanh");
+          {next=now+5000000;State("Chờ Wi-Fi hoặc chờ kết thúc kiểm thử âm thanh");}
       }
       if ((install_now.load() || auto_install.load()) && !candidate.empty()) {
         if (!Quiet()) {
           if (install_now.load())
             State("Chờ kết thúc hội thoại để cập nhật");
-        } else if (now > power_until) {
+        } else if (now > power_until && (!ups_attested.load() || esp_reset_reason()==ESP_RST_BROWNOUT)) {
           State("Cần xác nhận nguồn ổn định trước khi cài; không đo phần trăm "
                 "pin");
-          install_now = false;
+          // Retain the pending request; install only after the source is assured.
         } else {
           install_now = false;
           Install(candidate);
@@ -476,18 +444,19 @@ std::string Status() {
          (boot_verified.load() == 1   ? "đã khớp"
           : boot_verified.load() == 0 ? "chưa khớp"
                                       : "đang kiểm tra") +
-         (source_configured ? "; relay đã cấu hình"
-                            : "; nguồn Private chưa cấu hình") +
+         "; nguồn GitHub Public, chỉ Stable; nguồn điện: " + std::string(ups_attested ? "UPS được người dùng xác nhận, không phải đo pin" : "chưa xác minh") +
          ".";
 }
 void ObserveStt(const std::string &text) {
   last_stt = esp_timer_get_time();
   TeoAudio::ObserveStt(text);
   auto s = teo::Normalize(text);
+  if(teo_public::CheckVoice(text)){install_now=true;check_now=true;}
+  if(s=="ups duy trì nguồn ổn định cho cập nhật"){Settings p("teo_ota_v111",true);p.SetInt("ups_attested",1);ups_attested=true;}
   if (s == "xác nhận nguồn ổn định" || s == "nguồn điện ổn định")
     power_until = esp_timer_get_time() + 120000000;
 }
-void RequestCheck() { check_now = true; }
+void RequestCheck() { install_now=true;check_now=true; }
 void RequestInstall() {
   install_now = true;
   check_now = true;
@@ -495,7 +464,8 @@ void RequestInstall() {
 void Init() {
   xTaskCreate(Console, "teo_ota_provision", 4096, nullptr, 2, nullptr);
   Settings s("teo_ota_v111", false);
-  auto_install = s.GetInt("auto_install", 0) != 0;
+  auto_install = s.GetInt("auto_install", 1) != 0;
+  ups_attested = s.GetInt("ups_attested",0) != 0;
   if (xTaskCreate(Worker, "teo_signed_ota", 10240, nullptr, 3, nullptr) !=
       pdPASS)
     State("Không tạo được task OTA; không tự cài");
@@ -508,7 +478,7 @@ void RegisterTools() {
             PropertyList(),
             [](const PropertyList &) -> ReturnValue { return Status(); });
   m.AddTool("self.ota.check",
-            "Kiểm tra bản cập nhật phần mềm qua relay HTTPS riêng. Kết quả bất "
+            "Kiểm tra GitHub Public Stable và tự cài bản mới đã ký khi dừng/motor khóa/nguồn đủ điều kiện. Kết quả bất "
             "đồng bộ, gọi status để đọc kết quả thực.",
             PropertyList(), [](const PropertyList &) -> ReturnValue {
               RequestCheck();
@@ -517,16 +487,14 @@ void RegisterTools() {
             });
   m.AddTool("self.ota.install",
             "Chỉ khi người dùng yêu cầu cập nhật. Cần bản mới có chữ ký, không "
-            "đang hội thoại, motor dừng và người dùng nói xác nhận nguồn ổn "
-            "định trong2phút. Không có đo pin.",
+            "đang hội thoại, motor dừng và nguồn đã được đảm bảo. Không có đo pin.",
             PropertyList(), [](const PropertyList &) -> ReturnValue {
               RequestInstall();
-              return std::string("Đã yêu cầu cập nhật; chưa cài. Cần nói xác "
-                                 "nhận nguồn ổn định rồi kiểm tra trạng thái.");
+              return std::string("Đã yêu cầu cập nhật Stable; sẽ hoãn nếu nguồn chưa được đảm bảo.");
             });
   m.AddTool("self.ota.auto_install",
             "Bật/tắt tự cài bản mới theo yêu cầu người dùng; kiểm tra định kỳ "
-            "vẫn chạy. Cần nguồn đã xác nhận mỗi lần cài.",
+            "vẫn chạy. Cần nguồn đã xác nhận cho phiên cài hoặc UPS đã được xác nhận.",
             PropertyList({Property("enabled", kPropertyTypeBoolean)}),
             [](const PropertyList &p) -> ReturnValue {
               auto_install = p["enabled"].value<bool>();
@@ -535,13 +503,13 @@ void RegisterTools() {
               return Status();
             });
   m.AddTool("self.ota.channel",
-            "Đổi kênh cập nhật Stable/Testing theo yêu cầu. Stable không nhận "
+            "Chỉ dùng kênh Stable, không nhận "
             "prerelease.",
             PropertyList({Property("channel", kPropertyTypeString)}),
             [](const PropertyList &p) -> ReturnValue {
               auto c = p["channel"].value<std::string>();
-              if (c != "stable" && c != "testing")
-                throw std::runtime_error("Chỉ stable hoặc testing");
+              if (c != "stable")
+                throw std::runtime_error("Chỉ cho phép Stable trong bản Public OTA");
               Settings s("teo_ota_v111", true);
               s.SetString("channel", c);
               RequestCheck();
