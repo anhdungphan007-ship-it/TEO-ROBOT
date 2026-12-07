@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory()as tmp:
     # apksigner public certificate fingerprints are verification metadata, not API credentials.
     if f.get('RuleID')=='generic-api-key' and label_file=='v0.3.1/APK-VERIFY.txt' and re.fullmatch(r'[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',secret):
      source=filename.read_text().splitlines();row=source[f['StartLine']-1]
-     if re.fullmatch(r'Signer #\d+ certificate (?:SHA-256|SHA-1|MD5) digest: [a-fA-F0-9]+',row.strip()):continue
+     if re.fullmatch(r'Signer #\d+ (?:certificate|public key) (?:SHA-256|SHA-1|MD5) digest: [a-fA-F0-9]+',row.strip()):continue
     findings.append({'scope':label,'rule':f.get('RuleID'),'file':labels.get(Path(f.get('File','')).name,f.get('File')),'commit':f.get('Commit',''),'secret_length':len(secret),'secret_sha256':hashlib.sha256(secret.encode()).hexdigest(),'match_length':len(line),'is_format_placeholder':secret in ('%s','%.*s','your-token-here','your_api_key_here'),'is_code_identifier':bool(re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9:<>.()]{15,100}',secret))})
  scan('git',root,'all Git history/branches/tags/PR refs')
  releases=[]
