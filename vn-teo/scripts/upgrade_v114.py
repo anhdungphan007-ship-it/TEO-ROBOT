@@ -58,7 +58,8 @@ s=s[:a]+'''void AudioService::PushMediaPcm(const std::vector<uint8_t>& bytes,int
  auto task=std::make_unique<AudioTask>();task->type=kAudioTaskTypeDecodeToPlaybackQueue;task->media=true;task->timestamp=0;task->pcm=std::move(pcm);
  std::unique_lock<std::mutex> lock(audio_queue_mutex_);
  audio_queue_cv_.wait(lock,[this](){return audio_playback_queue_.size()<MAX_PLAYBACK_TASKS_IN_QUEUE||service_stopped_;});
- if(!service_stopped_&&TeoFull::MediaReady())audio_playback_queue_.push_back(std::move(task));audio_queue_cv_.notify_all();
+ if(!service_stopped_&&TeoFull::MediaReady()){audio_playback_queue_.push_back(std::move(task));}
+ audio_queue_cv_.notify_all();
 }
 ''' +s[a:]
 s=s.replace('        if(!TeoAudio::Busy())codec_->OutputData(task->pcm);','''        if(!TeoAudio::Busy()&&(!task->media||TeoFull::MediaReady())){
@@ -122,19 +123,42 @@ for filename,cls,method,nextmethod,chunk in [('esp32_music.cc','Esp32Music','Dow
  p=vn/'main/features/music'/filename;s=p.read_text();s='#include "boards/bread-compact-wifi-lcd/teo_stream.h"\n'+s
  a=s.index('void '+cls+'::'+method+'(');b=s.index('void '+cls+'::'+nextmethod+'(',a)
  arg='music_url'if cls=='Esp32Music'else'radio_url'
- body='''void CLASS::METHOD(const std::string& ARG){
- try{
-  auto sink=[this](const uint8_t* data,size_t n){
-   auto copy=static_cast<uint8_t*>(heap_caps_malloc(n,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));if(!copy)return false;memcpy(copy,data,n);
-   std::unique_lock<std::mutex> lock(buffer_mutex_);buffer_cv_.wait(lock,[this](){return buffer_size_<MAX_BUFFER_SIZE||!is_downloading_||!is_playing_;});
-   if(!is_downloading_||!is_playing_){heap_caps_free(copy);return false;}audio_buffer_.push(CHUNK(copy,n));buffer_size_+=n;buffer_cv_.notify_all();return true;
-  };
-  auto active=[this](){return is_downloading_&&is_playing_;};
-  if(ARG.find(".m3u8")!=std::string::npos)TeoStream::Hls(ARG,sink,active);else TeoStream::Bytes(ARG,sink,active);
- }catch(const std::exception& e){ESP_LOGE(TAG,"Media HTTPS: %s",e.what());TeoFull::MediaFailure(e.what());}catch(...){TeoFull::MediaFailure("Không đủ bộ nhớ tải media");}
- is_downloading_=false;buffer_cv_.notify_all();
+ body='''void CLASS::METHOD(const std::string &ARG) {
+  try {
+    auto sink = [this](const uint8_t *data, size_t n) {
+      auto copy = static_cast<uint8_t *>(
+          heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+      if (!copy)
+        return false;
+      memcpy(copy, data, n);
+      std::unique_lock<std::mutex> lock(buffer_mutex_);
+      buffer_cv_.wait(lock, [this]() {
+        return buffer_size_ < MAX_BUFFER_SIZE || !is_downloading_ ||
+               !is_playing_;
+      });
+      if (!is_downloading_ || !is_playing_) {
+        heap_caps_free(copy);
+        return false;
+      }
+      audio_buffer_.push(CHUNK(copy, n));
+      buffer_size_ += n;
+      buffer_cv_.notify_all();
+      return true;
+    };
+    auto active = [this]() { return is_downloading_ && is_playing_; };
+    if (ARG.find(".m3u8") != std::string::npos)
+      TeoStream::Hls(ARG, sink, active);
+    else
+      TeoStream::Bytes(ARG, sink, active);
+  } catch (const std::exception &e) {
+    ESP_LOGE(TAG, "Media HTTPS: %s", e.what());
+    TeoFull::MediaFailure(e.what());
+  } catch (...) {
+    TeoFull::MediaFailure("Không đủ bộ nhớ tải media");
+  }
+  is_downloading_ = false;
+  buffer_cv_.notify_all();
 }
-
 '''.replace('CLASS',cls).replace('METHOD',method).replace('ARG',arg).replace('CHUNK',chunk)
  s=s[:a]+body+s[b:]
  s=s.replace('cfg.stack_size = 1024 * 3;', 'cfg.stack_size = 8192;').replace('cfg.stack_size = 1024 * 3 + 512;', 'cfg.stack_size = 8192;')

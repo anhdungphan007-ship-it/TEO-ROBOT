@@ -116,5 +116,10 @@ included=[p for p in sorted(out.iterdir())if p.is_file()and p.name not in exclud
 (out/'SHA256SUMS-USB.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'for p in included))
 with zipfile.ZipFile(out/f'teo-xiaozhi-vn-{version}-usb.zip','w',zipfile.ZIP_DEFLATED)as z:
  for p in included+[out/'SHA256SUMS-USB.txt']:z.write(p,p.name)
+# OTA bundle contains only signed APP payload and matching authentication metadata.
+ota_files=[out/appname,out/'manifest.json',out/'manifest.sig',out/'OTA-PUBLIC-KEY.pem',out/'FLASH-INSTRUCTIONS.md',out/'BUILD-REPORT.json']
+(out/'SHA256SUMS-OTA.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in ota_files))
+with zipfile.ZipFile(out/f'teo-xiaozhi-vn-{version}-ota-6mb.zip','w',zipfile.ZIP_DEFLATED) as z:
+ for p in ota_files+[out/'SHA256SUMS-OTA.txt']:z.write(p,p.name)
 (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'for p in sorted(out.iterdir())if p.is_file()and p.name!='SHA256SUMS.txt'))
 print(json.dumps(report,ensure_ascii=False,indent=2))
