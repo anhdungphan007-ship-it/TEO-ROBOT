@@ -4,13 +4,13 @@ import shutil,sys
 root=Path(__file__).resolve().parents[1];vn=Path(sys.argv[1]);board='main/boards/bread-compact-wifi-lcd'
 def edit(path,old,new,count=1):
  p=vn/path;s=p.read_text();assert s.count(old)==count,(path,old,s.count(old));p.write_text(s.replace(old,new))
-for name in ['teo_ota.cc','teo_public_policy.h']:shutil.copy(root/'profile'/name,vn/board/name)
+for name in ['teo_ota.cc','teo_public_policy.h','teo_http_policy.h']:shutil.copy(root/'profile'/name,vn/board/name)
 version=(root/'profile/VERSION').read_text().strip()
 edit('CMakeLists.txt','set(PROJECT_VER "1.1.1")',f'set(PROJECT_VER "{version}")')
 # Only the signed client may validate the boot, after the health window.
 edit('main/application.cc','        ota.MarkCurrentVersionValid();','        // Signed TEO client validates after its 60-second health window.')
 for path in ['main/application.cc','main/display/lcd_display.cc']:
- p=vn/path;p.write_text(p.read_text().replace('TÈO AI v1.1.1','TÈO AI v1.1.2'))
+ p=vn/path;p.write_text(p.read_text().replace('TÈO AI v1.1.1','TÈO AI v'+version))
 edit('main/audio/audio_service.h','#include <memory>','#include <memory>\n#include <atomic>\n#include "boards/bread-compact-wifi-lcd/teo_public_policy.h"')
 edit('main/audio/audio_service.h','#define MAX_PLAYBACK_TASKS_IN_QUEUE 2','#define MAX_PLAYBACK_TASKS_IN_QUEUE 12')
 edit('main/audio/audio_service.h','    void ResetDecoder();','''    void ResetDecoder();

@@ -1,5 +1,6 @@
 #include "teo_ota.h"
 #include "teo_public_policy.h"
+#include "teo_http_policy.h"
 #include <strings.h>
 #include "application.h"
 #include "audio_codec.h"
@@ -37,14 +38,13 @@
 #include <wifi_station.h>
 extern const char teo_ota_pub_start[] asm("_binary_teo_ota_public_pem_start");
 namespace {
-std::atomic<bool> busy{false}, check_now{true}, install_now{false},
+std::atomic<bool> busy{false}, check_now{false}, install_now{false},
     auto_install{true};
 std::atomic<bool> ups_attested{false};
 std::atomic<int64_t> power_until{0}, last_stt{0};
 std::atomic<int> boot_verified{-1};
-std::atomic<bool> source_configured{false};
 std::mutex mu;
-std::string state = "Chưa kiểm tra", base, key, channel = "stable";
+std::string state = "Chưa kiểm tra";
 int progress = 0;
 constexpr const char *layout =
     "11df2f64ac8d251499510ec2339635e37d7496d74a0abdd467f71dbca6921d0a";
@@ -58,7 +58,8 @@ std::string Hex(const uint8_t *data, size_t n) {
   }
   return out;
 }
-void State(const std::string &s, int p = -1) {
+void State(const std::string &s, int p = -1) noexcept {
+ try {
   std::lock_guard<std::mutex> lock(mu);
   state = s;
   if (p >= 0)
@@ -67,53 +68,102 @@ void State(const std::string &s, int p = -1) {
     Board::GetInstance().GetDisplay()->SetChatMessage("system", s.c_str());
   });
   ESP_LOGI("TeoOTA", "%s (%d%%)", s.c_str(), progress);
+ }catch(...){ESP_LOGW("TeoOTA","Status update allocation failed; OTA error is nonfatal");}
+}
+void SafeError(const char* message) noexcept {
+ ESP_LOGW("TeoOTA","%s",message);
+ try{State(message);}catch(...){ESP_LOGW("TeoOTA","No memory for UI error; continue safely");}
 }
 std::string ReadState() {
   std::lock_guard<std::mutex> lock(mu);
   return state;
 }
-// Explicit bounded HTTPS redirects; no credential is sent to GitHub or CDN.
+// No allocating C++ callback, no exception crossing ESP-IDF's C HTTP stack.
 struct Http {
   esp_http_client_handle_t h=nullptr;
-  std::string location;
-  Http(std::string url,const std::string&) {
+  char *current=nullptr,*location=nullptr;
+  bool ok=false,header_error=false;
+  int64_t deadline=esp_timer_get_time()+20000000;
+  teo_http::Bounds bounds;
+  Http(const std::string& url,const std::string&) noexcept {
+    current=static_cast<char*>(heap_caps_malloc(teo_http::MaxUrl+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+    location=static_cast<char*>(heap_caps_malloc(teo_http::MaxUrl+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+    if(!current||!location||!teo_http::TxBytes(url.c_str())){ESP_LOGW("TeoOTA","HTTP PSRAM/URL allocation rejected");return;}
+    memcpy(current,url.c_str(),url.size()+1);
     for(int redirect=0;redirect<=4;redirect++){
-      if(!teo_public::AllowedUrl(url))throw std::runtime_error("OTA URL/redirect ngoài GitHub HTTPS");
-      esp_http_client_config_t c={};c.url=url.c_str();c.crt_bundle_attach=esp_crt_bundle_attach;
-      c.timeout_ms=10000;c.disable_auto_redirect=true;c.buffer_size=4096;c.user_data=this;
-      c.event_handler=[](esp_http_client_event_t* e)->esp_err_t {
-        if(e->event_id==HTTP_EVENT_ON_HEADER&&e->header_key&&e->header_value&&!strcasecmp(e->header_key,"Location"))static_cast<Http*>(e->user_data)->location=e->header_value;
+      if(esp_timer_get_time()>deadline)return;
+      // Trusted hosts only; test policy also rejects CR/LF and userinfo hosts.
+      if(!Allowed(current)){ESP_LOGW("TeoOTA","Untrusted HTTPS redirect");return;}
+      size_t tx=teo_http::TxBytes(current);if(!tx)return;
+      bounds={};header_error=false;location[0]=0;
+      esp_http_client_config_t c={};c.url=current;c.crt_bundle_attach=esp_crt_bundle_attach;
+      c.timeout_ms=8000;c.disable_auto_redirect=true;c.buffer_size=teo_http::RxBytes;c.buffer_size_tx=tx;c.user_data=this;
+      c.event_handler=[](esp_http_client_event_t* e) noexcept ->esp_err_t {
+        auto self=static_cast<Http*>(e->user_data);
+        if(e->event_id==HTTP_EVENT_ON_HEADER&&e->header_key&&e->header_value){
+          size_t key=strnlen(e->header_key,teo_http::MaxHeaders+1),value=strnlen(e->header_value,teo_http::MaxHeaders+1);
+          if(!self->bounds.Header(key,value)){self->header_error=true;return ESP_FAIL;}
+          if(!strcasecmp(e->header_key,"Location")){
+            if(value>teo_http::MaxUrl){self->header_error=true;return ESP_FAIL;}
+            memcpy(self->location,e->header_value,value+1);
+          }
+        }
         return ESP_OK;
       };
-      location.clear();h=esp_http_client_init(&c);if(!h)throw std::runtime_error("Không tạo được HTTPS");
-      esp_http_client_set_header(h,"User-Agent","TEO-public-OTA");
-      esp_http_client_set_header(h,"Accept","application/vnd.github+json");
-      auto err=esp_http_client_open(h,0);if(err!=ESP_OK){Close();throw std::runtime_error("Không mở được HTTPS");}
-      esp_http_client_fetch_headers(h);int status=esp_http_client_get_status_code(h);
-      if(status==200)return;
-      std::string next=location;Close();
-      if((status==301||status==302||status==303||status==307||status==308)&&redirect<4&&teo_public::AllowedUrl(next)){url=next;continue;}
-      throw std::runtime_error("GitHub OTA HTTP "+std::to_string(status));
+      ESP_LOGI("TeoOTA","HTTP redirect=%d url_bytes=%u TX=%u RX=%u internal=%u largest=%u",redirect,unsigned(strlen(current)),unsigned(tx),unsigned(teo_http::RxBytes),unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)));
+      h=esp_http_client_init(&c);if(!h)return;
+      if(esp_http_client_set_header(h,"User-Agent","TEO-public-OTA")!=ESP_OK||esp_http_client_set_header(h,"Accept","application/octet-stream")!=ESP_OK){Close();return;}
+      auto err=esp_http_client_open(h,0);
+      if(err!=ESP_OK){ESP_LOGW("TeoOTA","HTTP open failed err=%s; keeping current app",esp_err_to_name(err));Close();return;}
+      auto len=esp_http_client_fetch_headers(h);int status=esp_http_client_get_status_code(h);
+      if(len<0||header_error){ESP_LOGW("TeoOTA","HTTP headers rejected status=%d bytes=%u",status,unsigned(bounds.headers));Close();return;}
+      if(status==200){ok=true;return;}
+      Close();
+      if((status==301||status==302||status==303||status==307||status==308)&&redirect<4&&Allowed(location)){
+        memcpy(current,location,strlen(location)+1);continue;
+      }
+      ESP_LOGW("TeoOTA","HTTP status=%d or redirect limit; no reboot",status);return;
     }
   }
-  void Close(){if(h){esp_http_client_close(h);esp_http_client_cleanup(h);h=nullptr;}}
-  ~Http(){Close();}
-  int Read(char*b,int n){return esp_http_client_read(h,b,n);}
+  static bool Allowed(const char* url) noexcept {
+    for(auto host:{"https://api.github.com/","https://github.com/","https://release-assets.githubusercontent.com/","https://objects.githubusercontent.com/"})
+      if(!strncmp(url,host,strlen(host))&&!strpbrk(url,"\r\n "))return true;
+    return false;
+  }
+  void Close() noexcept {ok=false;if(h){esp_http_client_close(h);esp_http_client_cleanup(h);h=nullptr;}}
+  ~Http(){Close();heap_caps_free(current);heap_caps_free(location);}
+  bool Ok()const noexcept{return ok;}
+  bool Complete()const noexcept{return h&&esp_http_client_is_complete_data_received(h);}
+  int Read(char*b,int n) noexcept{return ok&&esp_timer_get_time()<=deadline?esp_http_client_read(h,b,n):-1;}
 };
-std::string Text(const std::string&url,size_t limit=16384){
- Http h(url,"");std::string s;std::array<char,2048>b;
- for(;;){int n=h.Read(b.data(),b.size());if(n<0)throw std::runtime_error("Mất kết nối HTTPS");if(!n)break;if(s.size()+n>limit)throw std::runtime_error("JSON vượt giới hạn");s.append(b.data(),n);}return s;
+bool Text(const std::string& url,std::string& out) noexcept {
+  char* body=static_cast<char*>(heap_caps_malloc(teo_http::MaxBody+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+  if(!body)return false;
+  bool success=false;
+  try {
+    Http h(url,"");size_t used=0;teo_http::Bounds bounds;
+    if(h.Ok())for(;;){
+      char chunk[512];int n=h.Read(chunk,sizeof(chunk));if(n<0)break;
+      if(!n){if(h.Complete()){body[used]=0;out.assign(body,used);success=true;}break;}
+      if(!bounds.Body(n)){ESP_LOGW("TeoOTA","Manifest exceeds %u bytes",unsigned(teo_http::MaxBody));break;}
+      memcpy(body+used,chunk,n);used+=n;
+    }
+  }catch(...){ESP_LOGW("TeoOTA","HTTP/body allocation failed safely");}
+  heap_caps_free(body);return success;
 }
 std::map<std::string,std::string> Verify(const std::string&);
-std::map<std::string,std::string> Latest(){
- auto text=Text("https://api.github.com/repos/anhdungphan007-ship-it/TEO-ROBOT/releases/latest",262144);
- std::unique_ptr<cJSON,decltype(&cJSON_Delete)>j(cJSON_Parse(text.c_str()),cJSON_Delete);
- if(!j||!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(j.get(),"draft"))||!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(j.get(),"prerelease")))throw std::runtime_error("Không phải Release Stable đã phát hành");
- auto tag=cJSON_GetObjectItemCaseSensitive(j.get(),"tag_name");if(!cJSON_IsString(tag))throw std::runtime_error("Thiếu release tag");
- std::string name=tag->valuestring;
- auto m=Verify(Text("https://github.com/anhdungphan007-ship-it/TEO-ROBOT/releases/download/"+name+"/manifest.json"));
- if(!teo_public::ReleaseAllowed(false,false,name,m.at("version"))||m.at("channel")!="stable")throw std::runtime_error("Release/manifest không khớp Stable");
- return m;
+bool Latest(std::map<std::string,std::string>& out) noexcept {
+  // GitHub resolves only a published non-prerelease Stable release. Avoid retaining
+  // the entire release JSON/assets tree while opening a second TLS connection.
+  try {
+    std::string text;
+    if(!Text("https://github.com/anhdungphan007-ship-it/TEO-ROBOT/releases/latest/download/manifest.json",text))return false;
+    auto m=Verify(text);
+    if(!teo_public::ReleaseAllowed(false,false,m.at("release"),m.at("version"))||m.at("channel")!="stable")return false;
+    out=std::move(m);return true;
+  }catch(const std::exception& e){ESP_LOGW("TeoOTA","Manifest/signature rejected: %s",e.what());}
+   catch(...){ESP_LOGW("TeoOTA","Manifest allocation/unknown failure; continue AI");}
+  return false;
 }
 std::map<std::string, std::string> Verify(const std::string &text) {
   std::unique_ptr<cJSON, decltype(&cJSON_Delete)> j(cJSON_Parse(text.c_str()),
@@ -142,13 +192,13 @@ std::map<std::string, std::string> Verify(const std::string &text) {
         throw std::runtime_error("deploy không hợp lệ");
       m[f] = cJSON_IsTrue(item) ? "true" : "false";
     } else {
-      if (!cJSON_IsString(item) || !item->valuestring)
+      if (!cJSON_IsString(item) || !item->valuestring || strlen(item->valuestring)>512)
         throw std::runtime_error("Trường manifest không hợp lệ");
       m[f] = item->valuestring;
     }
   }
   auto sig = cJSON_GetObjectItemCaseSensitive(j.get(), "signature");
-  if (!cJSON_IsString(sig))
+  if (!cJSON_IsString(sig) || !sig->valuestring || strlen(sig->valuestring)!=344)
     throw std::runtime_error("Thiếu chữ ký");
   auto canonical = teo_ota::Canonical(m);
   if (canonical.empty())
@@ -198,6 +248,13 @@ std::string FlashHash(uint32_t offset, size_t len) {
   mbedtls_sha256_finish(&sha, digest);
   mbedtls_sha256_free(&sha);
   return ok ? Hex(digest, 32) : "";
+}
+bool BootLayout() {
+ auto a=esp_partition_find_first(ESP_PARTITION_TYPE_APP,ESP_PARTITION_SUBTYPE_APP_OTA_0,nullptr);
+ auto b=esp_partition_find_first(ESP_PARTITION_TYPE_APP,ESP_PARTITION_SUBTYPE_APP_OTA_1,nullptr);
+ auto n=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_NVS,"nvs");
+ uint32_t size=0;
+ return a&&b&&n&&n->address==0x9000&&n->size==0x6000&&esp_flash_get_size(esp_flash_default_chip,&size)==ESP_OK&&size==16777216&&esp_psram_get_size()==8388608&&teo_http::Slots(a->address,b->address,a->size,b->size);
 }
 bool Layout() {
   auto a = esp_partition_find_first(ESP_PARTITION_TYPE_APP,
@@ -263,6 +320,7 @@ void Install(const std::map<std::string, std::string> &m) {
       file != "teo-xiaozhi-vn-" + m.at("version") + "-app.bin")
     throw std::runtime_error("Tên firmware không hợp lệ");
   Http http(m.at("url"), "");
+  if(!http.Ok())throw std::runtime_error("Không mở được HTTP/TLS; giữ app đang chạy");
   esp_ota_handle_t handle = 0;
   if (esp_ota_begin(part, expected, &handle) != ESP_OK)
     throw std::runtime_error("Không mở được slot OTA");
@@ -356,21 +414,25 @@ void Console(void *) {
 }
 void Worker(void *) {
   const auto boot_at = esp_timer_get_time();
-  boot_verified = Boot() ? 1 : 0;
+  try{boot_verified = Boot() ? 1 : 0;}catch(...){boot_verified=0;}
   ESP_LOGI("TeoOTA", "Rollback bootloader hash match=%d", boot_verified.load());
-  int64_t next = 0;
+  int64_t next = boot_at+teo_http::BootGraceUs;
+  unsigned failures=0;
+  auto assets=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_ANY,"assets");
+  if(!assets)ESP_LOGW("TeoOTA","No assets/model partition in actual table; preserve table, do not fail boot health, block incompatible signed OTA");
   bool health_done = false;
   std::map<std::string, std::string> candidate;
   for (;;) {
-    TeoAudio::Tick();
     auto now = esp_timer_get_time();
+    try {
+    TeoAudio::Tick();
     if (!health_done && now - boot_at > 60000000) {
       esp_ota_img_states_t image_state = ESP_OTA_IMG_UNDEFINED;
       auto running = esp_ota_get_running_partition();
       if (esp_ota_get_state_partition(running, &image_state) == ESP_OK &&
           image_state == ESP_OTA_IMG_PENDING_VERIFY) {
         bool healthy =
-            Layout() && Boot() && Board::GetInstance().GetDisplay() &&
+            BootLayout() && Boot() && Board::GetInstance().GetDisplay() &&
             Board::GetInstance().GetAudioCodec() &&
             heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >
                 20000;
@@ -386,25 +448,31 @@ void Worker(void *) {
       } else
         health_done = true;
     }
-    try {
-      if (check_now.exchange(false) || now >= next) {
-        next = now + 1800000000LL;
-        Settings s("teo_ota_v111", false);
-        base="https://github.com/anhdungphan007-ship-it/TEO-ROBOT";key.clear();channel="stable";
-        source_configured=true;
-        if (WifiStation::GetInstance().IsConnected() && !TeoAudio::Busy()) {
-          State("Đang kiểm tra GitHub Stable",0);
-          auto m=Latest();
-          if (!teo_ota::Compatible(m, esp_app_get_description()->version,
-                                   channel)) {
-            candidate.clear();
-            State("Không có bản mới phù hợp hoặc manifest không tương thích");
-          } else {
-            candidate = std::move(m);
-            State("Có firmware mới: " + candidate.at("version"));
+      if (now-boot_at>=teo_http::BootGraceUs && (check_now.load() || now>=next)) {
+        if(!WifiStation::GetInstance().IsConnected()){
+          check_now=false;next=now+teo_http::BackoffUs(failures++);
+          State("OTA chờ mạng; AI tiếp tục, sẽ thử lại");
+        }else if(Quiet()&&TeoMotor::BeginMaintenance(3)){
+          check_now=false;busy=true;
+          Application::GetInstance().Schedule([](){Application::GetInstance().PauseForMaintenance();});
+          for(int i=0;i<100&&Application::GetInstance().GetDeviceState()!=kDeviceStateIdle;i++)vTaskDelay(pdMS_TO_TICKS(20));
+          bool ready=Application::GetInstance().GetDeviceState()==kDeviceStateIdle&&
+            teo_http::Resources(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+          std::map<std::string,std::string> m;
+          bool success=false;
+          if(ready){State("Đang kiểm tra GitHub Stable",0);success=Latest(m);}
+          if(success){
+            failures=0;next=now+1800000000LL;
+            if(teo_ota::Compatible(m,esp_app_get_description()->version,"stable")&&Layout()){
+              candidate=std::move(m);State("Có firmware mới: "+candidate.at("version"));
+            }else{candidate.clear();install_now=false;State(Layout()?"Không có Stable mới phù hợp":"Phân vùng/assets không khớp gói OTA; giữ cấu hình, dùng APP USB");}
+          }else{
+            candidate.clear();next=now+teo_http::BackoffUs(failures++);
+            State(ready?"Kiểm tra OTA thất bại HTTP/TLS/manifest; tiếp tục AI, sẽ thử lại":"Hoãn OTA do thiếu tài nguyên; tiếp tục AI");
           }
-        } else
-          {next=now+5000000;State("Chờ Wi-Fi hoặc chờ kết thúc kiểm thử âm thanh");}
+          busy=false;TeoMotor::EndMaintenance(3);
+          if(!success)install_now=false;
+        } // Busy voice/motor: retain request, never interrupt a spoken turn.
       }
       if ((install_now.load() || auto_install.load()) && !candidate.empty()) {
         if (!health_done) {
@@ -420,15 +488,17 @@ void Worker(void *) {
           install_now = false;
           Install(candidate);
         }
-      } else if (install_now.exchange(false))
-        State("Chưa có bản mới đã xác minh để cài");
+      }
     } catch (const std::exception &e) {
-      State(e.what());
-      next=std::min(next,now+60000000);
+      SafeError(e.what());
+      next=now+teo_http::BackoffUs(failures++);
       busy = false;
       TeoMotor::EndMaintenance(3);
       install_now = false;
       candidate.clear();
+    } catch(...) {
+      ESP_LOGW("TeoOTA","Unknown OTA allocation failure: safe recovery, no reboot");
+      next=now+teo_http::BackoffUs(failures++);busy=false;TeoMotor::EndMaintenance(3);install_now=false;candidate.clear();
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }

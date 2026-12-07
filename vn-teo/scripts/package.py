@@ -89,15 +89,25 @@ m=sign(manifest(out/appname,out/'partition-table.bin',version=version,channel='s
 shutil.copy(root/'profile/teo_ota_public.pem',out/'OTA-PUBLIC-KEY.pem')
 shutil.copy(root/'docs/OTA-PUBLIC.md',out/'OTA-PUBLIC.md')
 shutil.copy(root/'tests/security-audit.json',out/'SECURITY-AUDIT.json')
-# Fresh-device factory image only. Its padding overwrites NVS if flashed on a configured device.
-end=max(int(row['offset'],0)+row['bytes']for row in report['files']);full=bytearray(b'\xff'*end)
-for row in report['files']:
- addr=int(row['offset'],0);data=(out/row['file']).read_bytes();full[addr:addr+len(data)]=data
-full_name=f'teo-xiaozhi-vn-{version}-FACTORY-ONLY-full.bin';(out/full_name).write_bytes(full)
-report['factory_full_bytes']=len(full)
+# Emergency recovery: publish APP only, never a table/assets/full image for a
+# device reporting the legacy 6MB layout. Keep exact ELF for future backtraces.
+report['baseline_commit']='afb7f031e33212e5966a6915a1e11b0a8f18537b'
+report['full_bin_factory_only']=False
+report['recovery_app_only']=True
+report['legacy_6mb_boot_health_supported']=True
+report['signed_ota_requires_exact_native_4mb_assets_layout']=True
+report['physical_runtime_partition']='User reports 6MB slots; not measured by CI; USB must not write partition/assets/otadata'
+report['exact_v112_elf_retained']=False
+elf=build/'xiaozhi_vn.elf';mapfile=build/'xiaozhi_vn.map'
+assert elf.exists() and mapfile.exists()
+report['elf_sha256']=hashlib.sha256(elf.read_bytes()).hexdigest()
+with zipfile.ZipFile(out/f'teo-xiaozhi-vn-{version}-debug-elf.zip','w',zipfile.ZIP_DEFLATED) as z:
+ z.write(elf,'xiaozhi_vn.elf');z.write(mapfile,'xiaozhi_vn.map')
+for name in ('bootloader.bin','partition-table.bin','ota_data_initial.bin','assets.bin'):(out/name).unlink()
+shutil.copy(root/'docs/BOOTLOOP-REPORT.md',out/'BOOTLOOP-REPORT.md')
 (out/'BUILD-REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
 # USB archive contains only safe sparse migration files and documentation.
-exclude={'partition-table.bin','ota_data_initial.bin','assets.bin',full_name}
+exclude={'partition-table.bin','ota_data_initial.bin','assets.bin','bootloader.bin'}
 if not report['assets_identical_to_v1']:exclude.remove('assets.bin')
 included=[p for p in sorted(out.iterdir())if p.is_file()and p.name not in exclude and p.suffix!='.zip' and not p.name.startswith('SHA256SUMS')]
 (out/'SHA256SUMS-USB.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'for p in included))

@@ -1,3 +1,9 @@
+# Emergency v1.1.3 scope (supersedes conflicting older version notes)
+- Inherit exact v1.1.2 afb7f03; branch feature/xiaozhi-vn-v1.1.3-ota-bootloop. Fix HTTP TX redirect bounds/error cleanup/boot delay/low-memory recovery only; no new hardware features.
+- User confirms actual board has 6MB slots at0x20000/0x620000, robot_data0xC20000. Do not flash partition/assets/otadata or bootloader. Distinguish native build reference4MB layout from physical6MB. Missing assets alone must not fail boot health; incompatible signedOTA remains blocked.
+- Preserve v1.1.2 MIC/DAC jitter fixes, two motors, GPIO, TFT, NVS/account/RSA. Keep HTTPS and watchdogs. Never reboot/abort due only to check failure; successful installation or genuine pending-verify health failure are separate.
+- Ubuntu hosted, group changes before build. Mandatory fault-injected actual HTTP implementation tests. Preserve old releases; publish APP-only recovery and exact new ELF/MAP. Old v1.1.2 ELF was not retained; do not claim exact backtrace decoding without matching SHA.
+
 # Current task v1.1.2 Public OTA (supersedes conflicting historical scopes below)
 - Owner explicitly authorizes making only TEO-ROBOT Public after auditing complete Git history and Release assets. Branch feature/xiaozhi-vn-v1.1.2-public-ota inherits native v1.1.1 f26c53f. Do not delete old releases.
 - GitHub-hosted Ubuntu/IDF5.5.1, no ASUS. Keep current native AI/MIC/DAC/TFT/two voice motors and all GPIO. Do not activate absent servo/HC-SR04.
