@@ -40,7 +40,7 @@ std::string Str(cJSON* j,const char* key){auto v=cJSON_GetObjectItemCaseSensitiv
 void Control(void*){
  for(;;){std::string a,v;{std::lock_guard<std::mutex> lock(mu);a.swap(action);v.swap(value);}
  try{auto& app=Application::GetInstance();
- if(a=="stop"){StopPlayers();Msg("Đã dừng phát");}
+ if(a=="stop"||a=="stop_error"){StopPlayers();if(a=="stop")Msg("Đã dừng phát");}
  else if(a=="music"||a=="next"){StopPlayers();if(a=="music"){query=v;page=1;}else page++;media=true;paused=false;played=0;requested_at=Now();{std::lock_guard<std::mutex> l(mu);title=query;}bool ok=app.GetMusic()&&app.GetMusic()->Download(query,"");if(!ok){media=false;Msg("Tìm/tải MP3 không thành công; chưa phát PCM");}}
  else if(a=="radio"){StopPlayers();media=true;paused=false;played=0;requested_at=Now();{std::lock_guard<std::mutex> l(mu);title=v;}bool ok=app.GetRadio()&&app.GetRadio()->PlayStation(v);if(!ok){media=false;Msg("Đài/HTTP không khả dụng; chưa phát PCM");}}
  else if(a=="url"){StopPlayers();if(v.rfind("https://",0)!=0)throw std::runtime_error("Chỉ cho phép HTTPS media");media=true;paused=false;played=0;requested_at=Now();{std::lock_guard<std::mutex> l(mu);title="URL audio";}bool ok=app.GetRadio()&&app.GetRadio()->PlayUrl(v,"URL audio");if(!ok){media=false;Msg("Không mở được luồng AAC/HTTPS");}}
@@ -60,7 +60,8 @@ void Hardware(void*){teo_full::Button key;bool raw_previous=false;int64_t trigge
   auto width=pulse.exchange(0);if(width>100&&width<23500){distance=width/58;measured=now;}
   if(now-trigger>=60){if(now-measured>350)distance=-1;gpio_set_level(GPIO_NUM_39,1);esp_rom_delay_us(10);gpio_set_level(GPIO_NUM_39,0);trigger=now;}
   if(guard&&!TeoFull::MotionAllowed())TeoMotor::Stop();
-  if(!scan)scan_step=0;
+  if(!scan){scan_step=0;turn=0;}
+  if(scan&&turn==0)turn=now;
   if(scan&&now-turn>=500){if(!TeoMotor::Idle()){scan=false;}else{scan_step++;Servo(scan_step==1?90:scan_step==2?150:90);if(scan_step>=3)scan=false;turn=now;}}
  }
  if(now-shown>=500){shown=now;auto text=TeoFull::Status();if(text!=last){last=text;Application::GetInstance().Schedule([text](){Board::GetInstance().GetDisplay()->SetStatus(text.c_str());});}}
@@ -82,11 +83,11 @@ bool Halted(){return halted;}bool MediaActive(){return media;}bool MediaReady(){
 bool MotionAllowed(){return !halted&&!media&&(!guard||(!scan&&angle==90&&measured>servo_at+200))&&teo_full::SafeRange(distance,Now()-measured,guard);}
 void StateChanged(int state){speaking=state==kDeviceStateSpeaking||state==kDeviceStateConnecting;if(state==kDeviceStateUpgrading){paused=true;media=false;Request("stop");}}
 void PauseMedia(bool p){paused=p;}
-void MediaFailure(const char* reason){Msg(reason);}
+void MediaFailure(const char* reason){media=false;paused=true;Request("stop_error");Msg(reason);}
 void DacWritten(size_t n){dac+=n;}size_t DacCount(){return dac;}
 void MediaWritten(size_t n){if(n&&media){last_pcm=Now();if(!played.exchange(played.load()+n))Msg("Đã xuất PCM tới I2S; chưa xác nhận âm thanh vật lý");}}
 void Request(const std::string& a,const std::string& v){if(a=="pause"){paused=true;return;}if(a=="resume"){paused=false;return;}if(a=="stop"){paused=true;media=false;}std::lock_guard<std::mutex> l(mu);action=a;value=v;message="Đang xử lý, chưa xác nhận phát";}
-std::string Status(){std::lock_guard<std::mutex> l(mu);return (halted?"Dừng khẩn":media?(paused?"Tạm dừng ":played?"PCM đang phát ":"Chờ PCM ")+title:"TÈO v1.1.4")+" | "+std::to_string(distance.load())+"cm | "+message;}
+std::string Status(){std::lock_guard<std::mutex> l(mu);return (halted?"Dừng khẩn":media?(paused?"Tạm dừng ":played?"PCM đang phát ":"Chờ PCM ")+title:"TÈO v1.1.4")+" | "+(sensor?(distance<0?std::string("HC mất tín hiệu"):std::to_string(distance.load())+"cm"):std::string("HC chưa bật"))+" | "+message;}
 void Observe(const std::string& text){auto s=teo::Normalize(text);if(s=="dừng nhạc"||s=="tắt nhạc"||s=="dừng radio")Request("stop");else if(s=="tạm dừng nhạc")Request("pause");else if(s=="phát tiếp"||s=="tiếp tục nhạc")Request("resume");else if(s=="bài tiếp theo")Request("next");else if(s=="servo quay trái") {if(TeoMotor::Idle())Servo(30);}else if(s=="servo quay phải") {if(TeoMotor::Idle())Servo(150);}else if(s=="servo về giữa") {if(TeoMotor::Idle())Servo(90);}}
 std::string FindMusic(const std::string& q,const std::string& artist){
  std::string terms=q+" "+artist;for(auto& c:terms)if(c=='\"'||c=='('||c==')'||c==':')c=' ';

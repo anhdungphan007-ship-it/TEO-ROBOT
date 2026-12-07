@@ -1,0 +1,26 @@
+[
+  {
+    "station": "vov1vov5Vietnamese",
+    "playlist_status": 200,
+    "segment_status": 200,
+    "segment_bytes_read": 2048,
+    "prefix": "4944330400000000",
+    "transport": "AAC/other"
+  },
+  {
+    "station": "vov2",
+    "playlist_status": 200,
+    "segment_status": 200,
+    "segment_bytes_read": 2048,
+    "prefix": "4944330400000000",
+    "transport": "AAC/other"
+  },
+  {
+    "station": "vov3",
+    "playlist_status": 200,
+    "segment_status": 200,
+    "segment_bytes_read": 2048,
+    "prefix": "4944330400000000",
+    "transport": "AAC/other"
+  }
+]

@@ -13,6 +13,7 @@ app=(vn/'main/application.cc').read_text();audio=(vn/'main/audio/audio_service.c
 assert 'audio_service_.PushMediaPcm(packet.payload,packet.sample_rate)' in app
 assert 'teo_media_resampler_.Process' in audio and 'TeoFull::MediaWritten' in audio
 assert 'TeoFull::Request("url",url)' in mcp and 'const bool teo_movement = false;' in mcp
+assert 'Assets::GetInstance().Apply();' in app
 assert 'mmap_root_=teo_assets_start' in assets and 'return false; // App-only' in assets
 p=(r/'profile/partitions.csv').read_text();assert '0x600000' in p and 'assets' not in p and '0xa20000' not in p.lower()
 report=json.loads((r/'test-results.json').read_text());report.update(embedded_assets_parser_bounds_tested=True,ota_6mb_required=True,button_servo_range_host_tested=True,hls_ts_demux_host_tested=True,unified_pcm_transport=True,media_actual_pcm_counter=True,aec_enabled=False,vietnamese_offline_wakeword=False,hardware_tested=False)

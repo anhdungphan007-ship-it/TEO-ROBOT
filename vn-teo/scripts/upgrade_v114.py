@@ -19,7 +19,7 @@ a=s.index('void Application::AddAudioData(');b=s.index('\n}',a)+2
 s=s[:a]+'''void Application::AddAudioData(AudioStreamPacket&& packet) {
     audio_service_.PushMediaPcm(packet.payload,packet.sample_rate);
 }'''+s[b:]
-s=s.replace('void Application::CheckAssetsVersion() {','void Application::CheckAssetsVersion() {\n    return; // Assets embedded in signed app; never write data inside6MB slot.\n')
+s=s.replace('void Application::CheckAssetsVersion() {','void Application::CheckAssetsVersion() {\n    Assets::GetInstance().Apply();\n    return; // Assets embedded in signed app; never write data inside6MB slot.\n')
 p.write_text(s)
 # Embedded assets/model are carried inside app; no partition write/read at A20000.
 edit('main/CMakeLists.txt','EMBED_TXTFILES "teo_ota_public.pem"','EMBED_TXTFILES "teo_ota_public.pem"\n                    EMBED_FILES "teo_assets.bin"')
@@ -140,3 +140,5 @@ for filename,cls,method,nextmethod,chunk in [('esp32_music.cc','Esp32Music','Dow
  s=s.replace('cfg.stack_size = 1024 * 3;', 'cfg.stack_size = 8192;').replace('cfg.stack_size = 1024 * 3 + 512;', 'cfg.stack_size = 8192;')
  s=s.replace('    // Start the download thread\n    is_downloading_ = true;', '    // Flags established before download thread.\n    is_playing_ = true;\n    is_downloading_ = true;')
  p.write_text(s)
+
+p=vn/'main/features/music/esp32_radio.cc';s=p.read_text().replace('ESP_LOGE(TAG, "AAC decode error: %d", dec_ret);','ESP_LOGE(TAG, "AAC decode error: %d", dec_ret); TeoFull::MediaFailure("Giải mã AAC thất bại; xem Serial log");');p.write_text(s)
