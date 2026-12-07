@@ -1,3 +1,9 @@
+# v1.1.4 full-function scope (supersedes conflicting historical scopes)
+- Inherit v1.1.3 0b74922, branch feature/xiaozhi-vn-v1.1.4-full-function. At most TWO full Ubuntu-hosted builds; run host tests and preparation first. No ASUS runner.
+- User requires actual6MB slots0x20000/0x620000; robot_data0xC20000 unchanged. Embed pinned assets inside APP. Never write assets0xA20000, bootloader, table, NVS or otadata during upgrade.
+- Preserve RSA signing Secret/public key, TLS, rollback, all old releases and existing motor4/5/6/7, MIC17/15/16, DAC13/18/8, TFT12/11/10/9/14. User authorizes button38, servo21, TRIG39/ECHO40 divider. Sensors default opt-in; no automatic drive.
+- Report AEC/offline Vietnamese wakeword limitations honestly; physical button must provide offline stop/listen fallback. Do not claim hardware motion/acoustics/rollback from CI.
+
 # Emergency v1.1.3 scope (supersedes conflicting older version notes)
 - Inherit exact v1.1.2 afb7f03; branch feature/xiaozhi-vn-v1.1.3-ota-bootloop. Fix HTTP TX redirect bounds/error cleanup/boot delay/low-memory recovery only; no new hardware features.
 - User confirms actual board has 6MB slots at0x20000/0x620000, robot_data0xC20000. Do not flash partition/assets/otadata or bootloader. Distinguish native build reference4MB layout from physical6MB. Missing assets alone must not fail boot health; incompatible signedOTA remains blocked.

@@ -9,6 +9,8 @@ int main(int argc,char**){
  TeoMotor::RegisterTools();TeoMotor::Session(true);TeoMotor::Listen(true);
  fake_now=2000;TeoMotor::Vad(true);fake_now=2020;TeoMotor::Stt("tiến lên");
  auto& tools=McpServer::GetInstance().tools;tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});
+ // MCP must never generate motion from an old turn; fresh STT already executed it.
+ auto generation=TeoMotor::Ticket();tools.at("self.motor.execute")(PropertyList());assert(generation==TeoMotor::Ticket());
  fake_now=2030;tick(nullptr);assert(pwm[0]>0&&pwm[1]==0&&pwm[2]>0&&pwm[3]==0);
  fake_now=2220;tick(nullptr);for(int p:pwm)assert(p==0);
  fake_now=2400;TeoMotor::Vad(true);TeoMotor::Stt("lùi lại");tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});

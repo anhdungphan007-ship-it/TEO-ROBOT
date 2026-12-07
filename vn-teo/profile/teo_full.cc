@@ -1,0 +1,107 @@
+#include "teo_full.h"
+#include "teo_stream.h"
+#include "teo_full_policy.h"
+#include "teo_motor.h"
+#include "teo_motor_policy.h"
+#include "teo_ota.h"
+#include "application.h"
+#include "board.h"
+#include "audio_codec.h"
+#include "display.h"
+#include "mcp_server.h"
+#include "features/music/music.h"
+#include "features/music/radio.h"
+#include <driver/gpio.h>
+#include <driver/ledc.h>
+#include <esp_timer.h>
+#include <esp_rom_sys.h>
+#include <esp_log.h>
+#include <esp_http_client.h>
+#include <esp_crt_bundle.h>
+#include <cJSON.h>
+#include <atomic>
+#include <mutex>
+#include <memory>
+#include <cstring>
+#include <stdexcept>
+#include <algorithm>
+namespace {
+std::atomic<bool> halted{false},paused{false},speaking{false},media{false},guard{false},sensor{false},scan{false};
+std::atomic<int> distance{-1},angle{90};std::atomic<int64_t> measured{0},requested_at{0},servo_at{0},last_pcm{0};std::atomic<uint32_t> rise{0},pulse{0};
+std::atomic<size_t> dac{0},played{0};std::mutex mu;std::string action,value,message="Chưa phát",title,query;bool servo_ready=false;unsigned page=1;
+int64_t Now(){return esp_timer_get_time()/1000;}
+void Msg(const std::string& s){std::lock_guard<std::mutex> lock(mu);message=s;ESP_LOGI("TeoFull","%s",s.c_str());}
+void IRAM_ATTR Echo(void*){auto now=esp_timer_get_time();if(gpio_get_level(GPIO_NUM_40))rise=now;else if(rise.load())pulse=now-rise.exchange(0);}
+bool Servo(int a){if(!servo_ready)return false;a=std::clamp(a,30,150);angle=a;servo_at=Now();return ledc_set_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_4,teo_full::ServoDuty(a))==ESP_OK&&ledc_update_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_4)==ESP_OK;}
+void StopPlayers(){auto& app=Application::GetInstance();if(app.GetMusic())app.GetMusic()->StopStreaming();if(app.GetRadio())app.GetRadio()->Stop();}
+std::string Encode(const std::string& s){static const char h[]="0123456789ABCDEF";std::string out;for(unsigned char c:s){if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.')out+=c;else{out+='%';out+=h[c>>4];out+=h[c&15];}}return out;}
+std::string Json(const std::string& u){return TeoStream::Text(u,65536);}
+std::string Str(cJSON* j,const char* key){auto v=cJSON_GetObjectItemCaseSensitive(j,key);if(cJSON_IsArray(v))v=cJSON_GetArrayItem(v,0);return cJSON_IsString(v)?v->valuestring:"";}
+void Control(void*){
+ for(;;){std::string a,v;{std::lock_guard<std::mutex> lock(mu);a.swap(action);v.swap(value);}
+ try{auto& app=Application::GetInstance();
+ if(a=="stop"){StopPlayers();Msg("Đã dừng phát");}
+ else if(a=="music"||a=="next"){StopPlayers();if(a=="music"){query=v;page=1;}else page++;media=true;paused=false;played=0;requested_at=Now();{std::lock_guard<std::mutex> l(mu);title=query;}bool ok=app.GetMusic()&&app.GetMusic()->Download(query,"");if(!ok){media=false;Msg("Tìm/tải MP3 không thành công; chưa phát PCM");}}
+ else if(a=="radio"){StopPlayers();media=true;paused=false;played=0;requested_at=Now();{std::lock_guard<std::mutex> l(mu);title=v;}bool ok=app.GetRadio()&&app.GetRadio()->PlayStation(v);if(!ok){media=false;Msg("Đài/HTTP không khả dụng; chưa phát PCM");}}
+ else if(a=="url"){StopPlayers();if(v.rfind("https://",0)!=0)throw std::runtime_error("Chỉ cho phép HTTPS media");media=true;paused=false;played=0;requested_at=Now();{std::lock_guard<std::mutex> l(mu);title="URL audio";}bool ok=app.GetRadio()&&app.GetRadio()->PlayUrl(v,"URL audio");if(!ok){media=false;Msg("Không mở được luồng AAC/HTTPS");}}
+ else if(a=="scan"){if(sensor&&TeoMotor::Idle()){scan=true;Servo(30);}else Msg("Cần bật cảm biến và dừng motor trước khi quét");}
+ if(media&&played&&Now()-last_pcm>1000&&!(app.GetMusic()&&app.GetMusic()->IsPlaying())&&!(app.GetRadio()&&app.GetRadio()->IsPlaying())){media=false;Msg("Đã kết thúc phát PCM");}
+ if(media&&requested_at&&Now()-requested_at>20000&&!played){media=false;paused=true;Msg("Không có PCM sau20giây: xem HTTP/MP3/AAC Serial log");StopPlayers();}
+ }catch(const std::exception& e){media=false;paused=true;Msg(e.what());}catch(...){media=false;paused=true;ESP_LOGE("TeoFull","Control allocation failure");}
+ vTaskDelay(pdMS_TO_TICKS(20));}
+}
+void Hardware(void*){teo_full::Button key;bool raw_previous=false;int64_t trigger=0,turn=0,shown=0;int scan_step=0;std::string last;
+ for(;;){auto now=Now();bool down=gpio_get_level(GPIO_NUM_38)==0;
+ if(down&&!raw_previous){TeoMotor::Stop();paused=true;}raw_previous=down;
+ int event=key.Tick(down,now);
+ if(event==1){halted=false;paused=true;Application::GetInstance().Schedule([](){Application::GetInstance().StartListening();});}
+ if(event==2){halted=true;media=false;paused=true;TeoMotor::Stop();TeoFull::Request("stop");Application::GetInstance().Schedule([](){Application::GetInstance().PauseForMaintenance();});}
+ if(sensor){
+  auto width=pulse.exchange(0);if(width>100&&width<23500){distance=width/58;measured=now;}
+  if(now-trigger>=60){if(now-measured>350)distance=-1;gpio_set_level(GPIO_NUM_39,1);esp_rom_delay_us(10);gpio_set_level(GPIO_NUM_39,0);trigger=now;}
+  if(guard&&!TeoFull::MotionAllowed())TeoMotor::Stop();
+  if(!scan)scan_step=0;
+  if(scan&&now-turn>=500){if(!TeoMotor::Idle()){scan=false;}else{scan_step++;Servo(scan_step==1?90:scan_step==2?150:90);if(scan_step>=3)scan=false;turn=now;}}
+ }
+ if(now-shown>=500){shown=now;auto text=TeoFull::Status();if(text!=last){last=text;Application::GetInstance().Schedule([text](){Board::GetInstance().GetDisplay()->SetStatus(text.c_str());});}}
+ vTaskDelay(pdMS_TO_TICKS(5));}
+}
+}
+namespace TeoFull {
+void Init(){
+ static_assert(teo_full::PinUnique());gpio_config_t c={};c.pin_bit_mask=1ULL<<38;c.mode=GPIO_MODE_INPUT;c.pull_up_en=GPIO_PULLUP_ENABLE;gpio_config(&c);
+ c={};c.pin_bit_mask=1ULL<<39;c.mode=GPIO_MODE_OUTPUT;gpio_config(&c);gpio_set_level(GPIO_NUM_39,0);c={};c.pin_bit_mask=1ULL<<40;c.mode=GPIO_MODE_INPUT;c.intr_type=GPIO_INTR_ANYEDGE;gpio_config(&c);
+ auto e=gpio_install_isr_service(0);if(e==ESP_OK||e==ESP_ERR_INVALID_STATE)gpio_isr_handler_add(GPIO_NUM_40,Echo,nullptr);
+ ledc_timer_config_t t={};t.speed_mode=LEDC_LOW_SPEED_MODE;t.timer_num=LEDC_TIMER_1;t.duty_resolution=LEDC_TIMER_14_BIT;t.freq_hz=50;t.clk_cfg=LEDC_AUTO_CLK;
+ ledc_channel_config_t ch={};ch.gpio_num=21;ch.speed_mode=LEDC_LOW_SPEED_MODE;ch.channel=LEDC_CHANNEL_4;ch.timer_sel=LEDC_TIMER_1;ch.duty=0;
+ servo_ready=ledc_timer_config(&t)==ESP_OK&&ledc_channel_config(&ch)==ESP_OK; // no pulse/movement until explicit command
+ if(xTaskCreate(Hardware,"teo_button_range",4096,nullptr,5,nullptr)!=pdPASS)ESP_LOGE("TeoFull","Button task unavailable");
+ if(xTaskCreate(Control,"teo_media_control",8192,nullptr,2,nullptr)!=pdPASS)ESP_LOGE("TeoFull","Media task unavailable");
+}
+bool Halted(){return halted;}bool MediaActive(){return media;}bool MediaReady(){return media&&!paused&&!speaking&&!TeoOta::Busy()&&!halted;}
+bool MotionAllowed(){return !halted&&!media&&(!guard||(!scan&&angle==90&&measured>servo_at+200))&&teo_full::SafeRange(distance,Now()-measured,guard);}
+void StateChanged(int state){speaking=state==kDeviceStateSpeaking||state==kDeviceStateConnecting;if(state==kDeviceStateUpgrading){paused=true;media=false;Request("stop");}}
+void PauseMedia(bool p){paused=p;}
+void MediaFailure(const char* reason){Msg(reason);}
+void DacWritten(size_t n){dac+=n;}size_t DacCount(){return dac;}
+void MediaWritten(size_t n){if(n&&media){last_pcm=Now();if(!played.exchange(played.load()+n))Msg("Đã xuất PCM tới I2S; chưa xác nhận âm thanh vật lý");}}
+void Request(const std::string& a,const std::string& v){if(a=="pause"){paused=true;return;}if(a=="resume"){paused=false;return;}if(a=="stop"){paused=true;media=false;}std::lock_guard<std::mutex> l(mu);action=a;value=v;message="Đang xử lý, chưa xác nhận phát";}
+std::string Status(){std::lock_guard<std::mutex> l(mu);return (halted?"Dừng khẩn":media?(paused?"Tạm dừng ":played?"PCM đang phát ":"Chờ PCM ")+title:"TÈO v1.1.4")+" | "+std::to_string(distance.load())+"cm | "+message;}
+void Observe(const std::string& text){auto s=teo::Normalize(text);if(s=="dừng nhạc"||s=="tắt nhạc"||s=="dừng radio")Request("stop");else if(s=="tạm dừng nhạc")Request("pause");else if(s=="phát tiếp"||s=="tiếp tục nhạc")Request("resume");else if(s=="bài tiếp theo")Request("next");else if(s=="servo quay trái") {if(TeoMotor::Idle())Servo(30);}else if(s=="servo quay phải") {if(TeoMotor::Idle())Servo(150);}else if(s=="servo về giữa") {if(TeoMotor::Idle())Servo(90);}}
+std::string FindMusic(const std::string& q,const std::string& artist){
+ std::string terms=q+" "+artist;for(auto& c:terms)if(c=='\"'||c=='('||c==')'||c==':')c=' ';
+ auto body=Json("https://archive.org/advancedsearch.php?q="+Encode("mediatype:audio AND licenseurl:*publicdomain* AND ("+terms+")")+"&fl[]=identifier&fl[]=licenseurl&rows=1&page="+std::to_string(page)+"&output=json");
+ std::unique_ptr<cJSON,decltype(&cJSON_Delete)>j(cJSON_Parse(body.c_str()),cJSON_Delete);auto response=j?cJSON_GetObjectItem(j.get(),"response"):nullptr;auto row=cJSON_GetArrayItem(response?cJSON_GetObjectItem(response,"docs"):nullptr,0);auto id=Str(row,"identifier"),license=Str(row,"licenseurl");if(id.empty()||license.find("publicdomain")==std::string::npos)throw std::runtime_error("Không tìm thấy nguồn public-domain phù hợp");
+ body=Json("https://archive.org/metadata/"+Encode(id));j.reset(cJSON_Parse(body.c_str()));auto metadata=j?cJSON_GetObjectItem(j.get(),"metadata"):nullptr;if(Str(metadata,"licenseurl").find("publicdomain")==std::string::npos)throw std::runtime_error("Metadata chưa xác nhận public-domain");
+ {std::lock_guard<std::mutex> l(mu);title=Str(metadata,"title");}
+ auto files=j?cJSON_GetObjectItem(j.get(),"files"):nullptr;cJSON* f=nullptr;cJSON_ArrayForEach(f,files){auto name=Str(f,"name");if(name.size()>4&&name.substr(name.size()-4)==".mp3"){Msg("Nguồn "+id+"; "+license);return "https://archive.org/download/"+Encode(id)+"/"+Encode(name);}}
+ throw std::runtime_error("Nguồn hợp pháp không có MP3 trực tiếp");
+}
+void RegisterTools(){auto& m=McpServer::GetInstance();
+ m.AddTool("self.teo.status","Đọc PCM thực, khoảng cách và lỗi; không xác nhận loa/bánh đã hoạt động vật lý.",PropertyList(),[](const PropertyList&)->ReturnValue{return Status();});
+ m.AddTool("self.media.control","pause/resume/stop/next; nút vật lý luôn dừng được offline. Chưa có wakeword Tèo ơi/AEC đã kiểm chứng.",PropertyList({Property("action",kPropertyTypeString)}),[](const PropertyList& p)->ReturnValue{auto a=p["action"].value<std::string>();if(a!="pause"&&a!="resume"&&a!="stop"&&a!="next")throw std::runtime_error("Lệnh không hợp lệ");Request(a);return Status();});
+ m.AddTool("self.servo.move","Quay SG90 GPIO21; cần nguồn5V riêng và GND chung, góc30–150. Không tự quay lúc boot.",PropertyList({Property("angle",kPropertyTypeInteger,30,150)}),[](const PropertyList& p)->ReturnValue{if(!TeoMotor::Idle())throw std::runtime_error("Cần dừng motor");scan=false;if(!Servo(p["angle"].value<int>()))throw std::runtime_error("LEDC servo lỗi");return std::string("Đã xuất PWM servo, chưa có phản hồi vị trí");});
+ m.AddTool("self.sensor.enable","Bật/tắt HC-SR04 TRIG39 ECHO40 qua chia áp. Bật thì dừng khi <25cm hoặc mất tín hiệu; không tự lái.",PropertyList({Property("enabled",kPropertyTypeBoolean)}),[](const PropertyList& p)->ReturnValue{bool on=p["enabled"].value<bool>();TeoMotor::Stop();sensor=on;guard=on;distance=-1;if(on)Servo(90);return Status();});
+ m.AddTool("self.sensor.scan","Quét30/90/150 khi đã dừng và cảm biến bật; không tự chạy bánh.",PropertyList(),[](const PropertyList&)->ReturnValue{Request("scan");return Status();});
+}
+}

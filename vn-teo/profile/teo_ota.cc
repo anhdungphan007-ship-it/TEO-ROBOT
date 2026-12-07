@@ -1,6 +1,7 @@
 #include "teo_ota.h"
 #include "teo_public_policy.h"
 #include "teo_http_policy.h"
+#include "teo_full.h"
 #include <strings.h>
 #include "application.h"
 #include "audio_codec.h"
@@ -47,7 +48,7 @@ std::mutex mu;
 std::string state = "Chưa kiểm tra";
 int progress = 0;
 constexpr const char *layout =
-    "11df2f64ac8d251499510ec2339635e37d7496d74a0abdd467f71dbca6921d0a";
+    "e350bc219885248da335e74c9fed6ce36f5eb07f4e6bc8018f43591d38695f6f";
 std::string Hex(const uint8_t *data, size_t n) {
   std::string out;
   out.reserve(n * 2);
@@ -256,6 +257,9 @@ bool BootLayout() {
  uint32_t size=0;
  return a&&b&&n&&n->address==0x9000&&n->size==0x6000&&esp_flash_get_size(esp_flash_default_chip,&size)==ESP_OK&&size==16777216&&esp_psram_get_size()==8388608&&teo_http::Slots(a->address,b->address,a->size,b->size);
 }
+extern const char embedded_start[] asm("_binary_teo_assets_bin_start");
+extern const char embedded_end[] asm("_binary_teo_assets_bin_end");
+bool EmbeddedAssetsValid(){uint8_t digest[32];size_t n=embedded_end-embedded_start;if(n!=322459)return false;mbedtls_sha256(reinterpret_cast<const uint8_t*>(embedded_start),n,digest,0);return Hex(digest,32)=="45e97ec886ceedde7666dd1c266f5417feef63083c7273852f02592253e84e2d";}
 bool Layout() {
   auto a = esp_partition_find_first(ESP_PARTITION_TYPE_APP,
                                     ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
@@ -265,10 +269,9 @@ bool Layout() {
   return esp_flash_get_size(esp_flash_default_chip, &flash_size) == ESP_OK &&
          flash_size == 16777216 && esp_psram_get_size() == 8388608 && a && b &&
          a->address == 0x20000 && b->address == 0x620000 &&
-         a->size == 0x400000 && b->size == 0x400000 &&
+         a->size == 0x600000 && b->size == 0x600000 &&
          FlashHash(0x8000, 3072) == layout &&
-         FlashHash(0xa20000, 322459) ==
-             "45e97ec886ceedde7666dd1c266f5417feef63083c7273852f02592253e84e2d";
+         EmbeddedAssetsValid();
 }
 bool Boot() {
   return TEO_BOOT_BYTES > 0 && FlashHash(0, TEO_BOOT_BYTES) == TEO_BOOT_SHA;
@@ -280,7 +283,7 @@ bool Quiet() {
          esp_timer_get_time() - TeoAudio::LastOutput() > 1500000 &&
          TeoMotor::Idle() && !TeoAudio::Busy() &&
          (state == kDeviceStateIdle || state == kDeviceStateListening) &&
-         !app.IsVoiceDetected() && app.GetAudioService().IsIdle();
+         !app.IsVoiceDetected() && !TeoFull::MediaActive() && app.GetAudioService().IsIdle();
 }
 void Install(const std::map<std::string, std::string> &m) {
   if (!Layout() || !Boot())
@@ -419,7 +422,7 @@ void Worker(void *) {
   int64_t next = boot_at+teo_http::BootGraceUs;
   unsigned failures=0;
   auto assets=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_ANY,"assets");
-  if(!assets)ESP_LOGW("TeoOTA","No assets/model partition in actual table; preserve table, do not fail boot health, block incompatible signed OTA");
+  if(!assets)ESP_LOGW("TeoOTA","No separate assets partition: using signed app-embedded assets; no write at0xA20000");
   bool health_done = false;
   std::map<std::string, std::string> candidate;
   for (;;) {
@@ -452,7 +455,7 @@ void Worker(void *) {
         if(!WifiStation::GetInstance().IsConnected()){
           check_now=false;next=now+teo_http::BackoffUs(failures++);
           State("OTA chờ mạng; AI tiếp tục, sẽ thử lại");
-        }else if(Quiet()&&TeoMotor::BeginMaintenance(3)){
+        }else if(Quiet()&&!TeoFull::MediaActive()&&TeoMotor::BeginMaintenance(3)){
           check_now=false;busy=true;
           Application::GetInstance().Schedule([](){Application::GetInstance().PauseForMaintenance();});
           for(int i=0;i<100&&Application::GetInstance().GetDeviceState()!=kDeviceStateIdle;i++)vTaskDelay(pdMS_TO_TICKS(20));

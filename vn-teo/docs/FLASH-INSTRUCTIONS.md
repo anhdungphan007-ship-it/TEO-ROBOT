@@ -1,26 +1,15 @@
-# Phục hồi boot loop v1.1.2 → v1.1.3 bằng ESP Tool
+# Nạp TÈO v1.1.4, bảo toàn cấu hình
 
-Firmware APP mới giữ nguyên GPIO, NVS, Wi-Fi, Xiaozhi và khóa ký. Không thay bootloader.
-Bảng phân vùng trên robot được báo ota_0=0x20000/6MB, ota_1=0x620000/6MB, robot_data=0xC20000. Không nạp bảng native4MB/assets vào thiết bị này: assets0xA20000 sẽ nằm trong slot ota_1 thực tế.
+Dành riêng ESP32-S3 N16R8, phân vùng hiện có ota_0=0x20000/6MB, ota_1=0x620000/6MB, robot_data=0xC20000. Không dùng cho bảng4MB/assets riêng.
 
-1. Ngắt nguồn motor, cấp nguồn ESP ổn định. Laptop vẫn nối Wi-Fi nhà.
-2. Mở https://espressif.github.io/esptool-js/ bằng Chrome. Stop Console nếu đang chiếm COM, rồi Connect.
-3. Nếu boot loop làm khó kết nối: giữ BOOT, bấm rồi thả RESET, sau đó thả BOOT để vào chế độ nạp.
-4. Giữ Mode/Frequency/Size=`keep`. **KHÔNG chọn Erase all, KHÔNG bấm Erase Flash.**
-5. Chọn `teo-xiaozhi-vn-1.1.3-app.bin` ở `0x20000`. Nếu boot log xác định app đang chạy tại `0x620000`, chọn offset đó. Khi không xác định được slot đang chọn, dùng cùng APP BIN ở cả `0x20000` và `0x620000`; cách này giữ cấu hình nhưng ghi đè cả hai bản app, vì vậy không còn bản cũ khác phiên bản để fallback ngay sau USB.
-6. Không thêm ota_data, bootloader, partition-table, assets hoặc full BIN. Gói phục hồi chỉ cung cấp APP.
-7. Program, chờ hash verified, Disconnect rồi bấm RESET.
+1. Tắt nguồn motor, giữ nguồn ESP ổn định. Mở https://espressif.github.io/esptool-js/ bằng Chrome, kết nối cổng USB COM của ESP.
+2. Tải APP BIN và SHA256SUMS cùng Release. **Không chọn Erase all / Erase Flash.**
+3. Để giữ bootloader/bảng/NVS/otadata, chỉ nạp APP. Nếu chưa biết slot đang được chọn, thêm **cùng một APP BIN ở cả0x20000 và0x620000**. Offset được kiểm tra từ bảng build thật, không ghi0x0/0x8000/0x9000/0xF000/0xA20000/0xC20000.
+4. Flash Mode/Size/Frequency: keep. Program, chờ hash verified, Disconnect và reset. Kiểm tra TFT/log phiên bản1.1.4. Bộ nạp hai slot sẽ thay cả hai APP cũ; rollback không còn bản cũ trong slot kia ngay sau USB. Lưu bản cũ ở GitHub để phục hồi thủ công nếu cần.
+5. Không đổi bootloader. Firmware kiểm tra hash rollback bootloader v1.1.1 SHA256 `24e49d8d3c86dc61416fcd6eaa6b25324ffdb528966688db85c28b65f8ec0712`. Nếu khác, OTA bị chặn; không tự ép nạp.
 
-## Kiểm thử trên robot
+## Những bản sau
 
-- Theo dõi ít nhất5phút: không lặp reset ở mốc16giây. OTA lần đầu chờ ít nhất90giây, đợi kết thúc hội thoại và đủ RAM; kiểm tra thất bại chỉ báo lỗi/backoff và tiếp tục AI.
-- Thử hội thoại/MIC/loa/TFT như v1.1.2. Chưa cấp nguồn motor trong phép thử phục hồi đầu tiên.
-- Ngắt Wi-Fi rồi nối lại: robot phải phục hồi hội thoại, không reboot vì OTA.
-- Nói “kiểm tra bản cập nhật”. Có thể phải chờ hết lượt nói. Giữ chứng chỉ/RSA/SHA256.
-- Với bảng6MB không có assets, gói OTA native4MB sẽ bị từ chối an toàn. Đây không phải lỗi boot; không sửa bảng phân vùng để ép OTA. Cần gói tương thích đúng layout trước khi cho cài tự động trên layout6MB.
+APP đã nhúng assets/model, không cần ghi vùng assets riêng. Auto OTA kiểm tra GitHub Stable sau ít nhất90giây và mỗi30phút, dùng RSA/SHA256/HTTPS. Chỉ cài bản mới có deploy=true, đúng phần cứng/bảng6MB, motor dừng/khóa và nguồn đã được xác nhận ổn định. Nói “Tèo ơi, kiểm tra bản cập nhật”; xác nhận UPS qua công cụ cấu hình nguồn nếu chưa thiết lập. Không vượt qua khóa an toàn. OTA chỉ ghi APP slot không chạy, giữ NVS/Wi-Fi/Xiaozhi. Rollback cần bootloader hỗ trợ và còn slot cũ; cơ chế chưa kiểm thử trên thiết bị thật.
 
-## Rollback
-
-Bootloader v1.1.1 có rollback được giữ nguyên. App OTA mới ở trạng thái PENDING_VERIFY được kiểm tra sức khỏe sau60giây; crash/reset trước khi xác nhận sẽ để bootloader xử lý rollback nếu còn app cũ hợp lệ. Nạp USB trực tiếp thường giữ trạng thái otadata cũ, không tự tạo PENDING_VERIFY. Ghi APP vào cả hai slot cũng không giữ bản cũ. Chưa kiểm thử rollback/mất điện thực tế trên robot.
-
-Release có BUILD-REPORT, FLASH-OFFSETS và ELF/MAP đúng v1.1.3 để giải mã lỗi sau này. ELF của v1.1.2 không còn trong Release/Artifacts, nên chưa thể giải mã chính xác địa chỉ abort cũ.
+v1.1.3 dùng policy4MB nên có thể từ chối manifest6MB: USB APP một lần theo trên. Không nạp partition/bootloader để ép OTA.

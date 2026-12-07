@@ -38,7 +38,7 @@ def manifest(app,partition,version=None,channel='stable'):
  import hashlib
  version=version or (Path(__file__).resolve().parents[1]/"profile/VERSION").read_text().strip()
  assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version) and channel=="stable"
- return dict(repository='anhdungphan007-ship-it/TEO-ROBOT',release='teo-xiaozhi-vn-v'+version,version=version,channel=channel,board='esp32s3-n16r8',hardware='teo-vn-gpio-v1',partition_sha256=hashlib.sha256(Path(partition).read_bytes()).hexdigest(),assets_sha256='45e97ec886ceedde7666dd1c266f5417feef63083c7273852f02592253e84e2d',assets_size=322459,size=Path(app).stat().st_size,sha256=hashlib.sha256(Path(app).read_bytes()).hexdigest(),url='https://github.com/anhdungphan007-ship-it/TEO-ROBOT/releases/download/teo-xiaozhi-vn-v'+version+'/'+Path(app).name,deploy=True,flash_bytes=16777216,psram_bytes=8388608,project='xiaozhi_vn',min_bootloader='native-v111-rollback')
+ return dict(repository='anhdungphan007-ship-it/TEO-ROBOT',release='teo-xiaozhi-vn-v'+version,version=version,channel=channel,board='esp32s3-n16r8',hardware='teo-vn-gpio-v1-6m-embedded',partition_sha256=hashlib.sha256(Path(partition).read_bytes()).hexdigest(),assets_sha256='45e97ec886ceedde7666dd1c266f5417feef63083c7273852f02592253e84e2d',assets_size=322459,size=Path(app).stat().st_size,sha256=hashlib.sha256(Path(app).read_bytes()).hexdigest(),url='https://github.com/anhdungphan007-ship-it/TEO-ROBOT/releases/download/teo-xiaozhi-vn-v'+version+'/'+Path(app).name,deploy=True,flash_bytes=16777216,psram_bytes=8388608,project='xiaozhi_vn',min_bootloader='native-v111-rollback')
 if __name__=='__main__':
  root=Path(__file__).resolve().parents[1]
  # Fail before the costly ESP build when the existing signing Secret is unavailable/mismatched.

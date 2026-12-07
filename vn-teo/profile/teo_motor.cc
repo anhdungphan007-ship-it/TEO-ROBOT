@@ -1,6 +1,7 @@
 #include "teo_motor.h"
 #ifndef TEO_HOST_TEST
 #include "teo_ota.h"
+#include "teo_full.h"
 #endif
 #include "teo_motor_policy.h"
 #include "mcp_server.h"
@@ -70,20 +71,29 @@ void Session(bool open){std::lock_guard<std::mutex> lock(mu);engine.Session(open
 void Stop(){std::lock_guard<std::mutex> lock(mu);engine.Stop(Now());if(ready)Write();}
 void Listen(bool on){std::lock_guard<std::mutex> lock(mu);engine.Listen(on,Now());}
 void Vad(bool speaking){if(!speaking)return;std::lock_guard<std::mutex> lock(mu);engine.Vad(Now());}
-void Stt(const std::string& text){std::lock_guard<std::mutex> lock(mu);
+void Stt(const std::string& text){[[maybe_unused]] bool fresh=false;{
+ std::lock_guard<std::mutex> lock(mu);auto now=Now();fresh=engine.online&&engine.listening&&engine.vad&&!engine.seen&&now>=engine.quiet_until&&now-engine.vad_at<=10000;
+ bool parsed=engine.Stt(text,now);bool allowed=true;
 #ifndef TEO_HOST_TEST
-if(engine.online&&engine.listening&&engine.vad&&!engine.seen&&Now()>=engine.quiet_until&&Now()-engine.vad_at<=10000)TeoOta::ObserveStt(text);
+ allowed=TeoFull::MotionAllowed();
 #endif
-engine.Stt(text,Now());if(ready)Write();}
+ [[maybe_unused]] bool executed=false;if(parsed&&engine.grant&&allowed)executed=engine.Execute(engine.generation,now);
+ if(!allowed)engine.Stop(now);
+ if(ready)Write();
+ ESP_LOGI("TeoMotor","STT parsed=%d accepted=%d allowed=%d online=%d listen=%d vad=%d inhibit=%d fault=%d PWM=%d/%d; no encoder",parsed,executed,allowed,engine.online,engine.listening,engine.vad,engine.inhibited,engine.fault,engine.left,engine.right);
+ }
+#ifndef TEO_HOST_TEST
+ if(fresh){TeoOta::ObserveStt(text);TeoFull::Observe(text);}
+#endif
+}
 void Speaker(){std::lock_guard<std::mutex> lock(mu);engine.Speaker(Now());}
 uint64_t Ticket(){std::lock_guard<std::mutex> lock(mu);return engine.generation;}
 bool ValidTicket(uint64_t t){std::lock_guard<std::mutex> lock(mu);return t==engine.generation;}
 std::string Status(){std::lock_guard<std::mutex> lock(mu);return StatusLocked();}
 void RegisterTools(){
     auto& m=McpServer::GetInstance();
-    m.AddTool("self.motor.execute","Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay trái/phải, nhanh/chậm hơn, tốc độ 0–40%, thời gian tối đa 3 giây. Firmware tự kiểm tra câu lệnh và quyền dùng một lần; không tự suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",PropertyList(),[](const PropertyList& properties)->ReturnValue{
-        const auto ticket=std::stoull(properties["_teo_ticket"].value<std::string>());
-        std::lock_guard<std::mutex> lock(mu);bool ok=engine.Execute(ticket,Now());if(ready)Write();return std::string(ok?"Đã nhận lệnh. ":"Từ chối: không có quyền STT mới hợp lệ hoặc đang chạy. ")+StatusLocked();
+    m.AddTool("self.motor.execute","Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay trái/phải, nhanh/chậm hơn, tốc độ 0–40%, thời gian tối đa 3 giây. Lệnh motor đã được xử lý trực tiếp từ STT mới; tool chỉ đọc xác nhận PWM thực, tránh quyền MCP bị hết hạn khi AI nói; không tự suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",PropertyList(),[](const PropertyList&)->ReturnValue{
+        return std::string("Đọc kết quả lệnh STT đã xử lý tại robot; MCP không tự tạo lệnh mới. ")+Status();
     });
     m.AddTool("self.motor.stop","Dừng motor ngay; xóa mọi quyền chạy đang chờ.",PropertyList(),[](const PropertyList&)->ReturnValue{Stop();return Status();});
     m.AddTool("self.motor.get_status","Trạng thái PWM thực đã xuất, thời gian còn lại, tốc độ đặt; không xác nhận bánh xe quay.",PropertyList(),[](const PropertyList&)->ReturnValue{return Status();});

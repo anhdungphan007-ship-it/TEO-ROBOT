@@ -16,12 +16,12 @@ for line in ['CONFIG_IDF_TARGET="esp32s3"','CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y','
 for line in ['CONFIG_USE_WECHAT_MESSAGE_STYLE=y','CONFIG_WEATHER_IDLE_DISPLAY_ENABLE=y','CONFIG_TOUCH_PANEL_ENABLE=y','CONFIG_SD_CARD_ENABLE=y','CONFIG_BOOTLOADER_SKIP_VALIDATE_ALWAYS=y']:
  assert line not in cfg,line
 flash=json.loads((build/'flasher_args.json').read_text())['flash_files']
-expected={0:'bootloader.bin',0x8000:'partition-table.bin',0xf000:'ota_data_initial.bin',0x20000:f'teo-xiaozhi-vn-{version}-app.bin',0xa20000:'assets.bin'}
+expected={0:'bootloader.bin',0x8000:'partition-table.bin',0xf000:'ota_data_initial.bin',0x20000:f'teo-xiaozhi-vn-{version}-app.bin'}
 assert {int(k,0) for k in flash}==set(expected),flash
 report={'hardware_tested':False,'lvgl_commit':lvgl_sha,'upstream_commit':'137deb6791a93e4571dc6e183d1c0960ed8b22af','idf_version':subprocess.check_output(['idf.py','--version'],text=True).strip(),'files':[],'nvs_preserved':[{'offset':'0x9000','size':'0x6000'},{'offset':'0xC20000','size':'0x3E0000'}],'old_teo_ota_compatible':False,'motor_tools':True,'native_streaming':True,'software_tests':tests,'version':version,'baseline_commit':'f26c53f96f72eb65a5813ff8fbbf3a34d054245b','max_motor_ms':3000,'default_motor_ms':200,'max_pwm_percent':40,'aec_enabled':False,'ota_client_implemented':True,'public_distribution':True,'public_visibility_requires_security_audit':True,'psram_expected_bytes':8388608,'ram_runtime_metrics':'Boot log and native SystemInfo heap statistics; hardware PSRAM capacity not proven by CI','configuration_namespaces_unchanged_from_native_v1':True}
 for offset,path in sorted(flash.items(),key=lambda p:int(p[0],0)):
  addr=int(offset,0);src=build/path;data=src.read_bytes();name=expected[addr]
- if addr==0x20000: assert len(data)<0x400000 and data[0]==0xe9
+ if addr==0x20000: assert len(data)<0x600000 and data[0]==0xe9
  if addr==0xa20000: assert len(data)<=0x200000 and len(data)>12
  if addr==0xf000: assert len(data)==0x2000 and set(data)=={255}
  if addr==0: assert len(data)<0x8000 and data[0]==0xe9 and data[2]==2 and (data[3]>>4)==4, 'Bootloader must be DIO 16MB'
@@ -32,7 +32,7 @@ for offset,path in sorted(flash.items(),key=lambda p:int(p[0],0)):
 # Decode the actual binary table produced by IDF; compare with required data ranges.
 partcsv=subprocess.check_output(['python',os.environ['IDF_PATH']+'/components/partition_table/gen_esp32part.py',str(out/'partition-table.bin')],text=True)
 (out/'ACTUAL-PARTITIONS.csv').write_text(partcsv)
-for label,offset,size in [('nvs',0x9000,0x6000),('robot_data',0xc20000,0x3e0000),('ota_0',0x20000,0x400000),('ota_1',0x620000,0x400000),('assets',0xa20000,0x200000)]:
+for label,offset,size in [('nvs',0x9000,0x6000),('robot_data',0xc20000,0x3e0000),('ota_0',0x20000,0x600000),('ota_1',0x620000,0x600000)]:
  raw=(out/'partition-table.bin').read_bytes();found=False
  for idx in range(0,len(raw),32):
   row=raw[idx:idx+32]
@@ -48,10 +48,10 @@ shutil.copy(vn/'components/lvgl__lvgl/LICENCE.txt',out/'LVGL-LICENSE.txt')
 shutil.copy(root/'docs/FLASH-INSTRUCTIONS.md',out/'FLASH-INSTRUCTIONS.md')
 shutil.copy(root/'docs/RELEASE-NOTES.md',out/'RELEASE-NOTES.md')
 # Compare actual table/assets to immutable v1.0 release digests observed via GitHub API.
-assert hashlib.sha256((out/'partition-table.bin').read_bytes()).hexdigest()=='11df2f64ac8d251499510ec2339635e37d7496d74a0abdd467f71dbca6921d0a', 'Native v1.0 partition mismatch'
-report['partition_identical_to_v1']=True
-report['assets_pin']=json.loads((build/'teo-assets-pin.json').read_text())
-report['assets_identical_to_v1']=hashlib.sha256((out/'assets.bin').read_bytes()).hexdigest()=='45e97ec886ceedde7666dd1c266f5417feef63083c7273852f02592253e84e2d'
+assert hashlib.sha256((out/'partition-table.bin').read_bytes()).hexdigest()=='e350bc219885248da335e74c9fed6ce36f5eb07f4e6bc8018f43591d38695f6f', 'Required physical6MB partition mismatch'
+report['partition_matches_required_6mb']=True
+report['assets_pin']=json.loads((vn/'teo-assets-pin.json').read_text())
+report['assets_identical_to_v1']=hashlib.sha256((vn/'main/teo_assets.bin').read_bytes()).hexdigest()=='45e97ec886ceedde7666dd1c266f5417feef63083c7273852f02592253e84e2d'
 report['app_only_compatible_from_native_v1']=report['assets_identical_to_v1']
 report['upgrade_from_v1_native_http_uploader_layout_compatible']=report['app_only_compatible_from_native_v1']
 report['http_ota_disabled_after_upgrade']=True
@@ -92,20 +92,22 @@ shutil.copy(root/'docs/OTA-PUBLIC.md',out/'OTA-PUBLIC.md')
 shutil.copy(root/'tests/security-audit.json',out/'SECURITY-AUDIT.json')
 # Emergency recovery: publish APP only, never a table/assets/full image for a
 # device reporting the legacy 6MB layout. Keep exact ELF for future backtraces.
-report['baseline_commit']='afb7f031e33212e5966a6915a1e11b0a8f18537b'
+report['baseline_commit']='0b74922e4e57772911c0f9a0403cf4927ca8b1e1'
 report['full_bin_factory_only']=False
 report['recovery_app_only']=True
 report['legacy_6mb_boot_health_supported']=True
-report['signed_ota_requires_exact_native_4mb_assets_layout']=True
-report['physical_runtime_partition']='User reports 6MB slots; not measured by CI; USB must not write partition/assets/otadata'
+report['signed_ota_requires_exact_6mb_embedded_layout']=True
+report['physical_runtime_partition']='Required6MB layout; binary table checked in CI; device table must match. No USB/OTA table or assets write.'
 report['exact_v112_elf_retained']=False
 elf=build/'xiaozhi_vn.elf';mapfile=build/'xiaozhi_vn.map'
 assert elf.exists() and mapfile.exists()
 report['elf_sha256']=hashlib.sha256(elf.read_bytes()).hexdigest()
 with zipfile.ZipFile(out/f'teo-xiaozhi-vn-{version}-debug-elf.zip','w',zipfile.ZIP_DEFLATED) as z:
  z.write(elf,'xiaozhi_vn.elf');z.write(mapfile,'xiaozhi_vn.map')
-for name in ('bootloader.bin','partition-table.bin','ota_data_initial.bin','assets.bin'):(out/name).unlink()
+for name in ('bootloader.bin','partition-table.bin','ota_data_initial.bin','assets.bin'):(out/name).unlink(missing_ok=True)
 shutil.copy(root/'docs/BOOTLOOP-REPORT.md',out/'BOOTLOOP-REPORT.md')
+for name in ['GPIO.md','HARDWARE-TEST.md']:shutil.copy(root/'docs'/name,out/name)
+report.update(assets_embedded_in_app=True, assets_write_at_a20000=False, physical_button_offline=True, servo_and_range_opt_in=True, vietnamese_wakeword=False, aec_enabled=False, media_pcm_hardware_tested=False)
 (out/'BUILD-REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
 # USB archive contains only safe sparse migration files and documentation.
 exclude={'partition-table.bin','ota_data_initial.bin','assets.bin','bootloader.bin'}

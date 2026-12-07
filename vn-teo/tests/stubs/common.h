@@ -32,3 +32,5 @@ using ReturnValue=std::string;
 struct TestProperty {std::string text;template<typename T>T value()const{return text;}};
 struct PropertyList{TestProperty p;const TestProperty&operator[](const char*)const{return p;}};
 class McpServer{public:std::map<std::string,std::function<ReturnValue(const PropertyList&)>> tools;static McpServer&GetInstance(){static McpServer x;return x;}void AddTool(std::string n,const char*,PropertyList,std::function<ReturnValue(const PropertyList&)>f){tools[n]=f;}};
+
+#define ESP_LOGI(...) ((void)0)

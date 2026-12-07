@@ -5,7 +5,7 @@
 #include <utility>
 
 namespace teo {
-enum class Action { None, Forward, Backward, Left, Right, Stop, Faster, Slower, Speed, Status };
+enum class Action { None, TestLeft, TestRight, Forward, Backward, Left, Right, Stop, Faster, Slower, Speed, Status };
 struct Command { Action action=Action::None; int ms=200; int speed=25; };
 // Deliberately closed grammar: unknown, questions, negations and quotations fail closed.
 // STT can punctuate an imperative with a full stop. Never strip question/quote marks.
@@ -24,10 +24,12 @@ inline Command Parse(std::string s) {
     for(auto p:{" hai giây"," 2 giây"," một giây"," 1 giây"," ba giây"," 3 giây"}) {
         std::string t=p;if(s.size()>t.size() && s.compare(s.size()-t.size(),t.size(),t)==0){c.ms=(t==" hai giây"||t==" 2 giây")?2000:(t==" ba giây"||t==" 3 giây")?3000:1000;s.resize(s.size()-t.size());break;}
     }
-    if(s=="tiến"||s=="tiến lên"||s=="đi tới"||s=="đi thẳng") c.action=Action::Forward;
+    if(s=="thử motor trái"||s=="kiểm tra motor trái") c.action=Action::TestLeft;
+    else if(s=="thử motor phải"||s=="kiểm tra motor phải") c.action=Action::TestRight;
+    else if(s=="tiến"||s=="tiến lên"||s=="đi tới"||s=="đi thẳng") c.action=Action::Forward;
     else if(s=="lùi"||s=="lùi lại"||s=="đi lùi") c.action=Action::Backward;
-    else if(s=="quay trái"||s=="rẽ trái") c.action=Action::Left;
-    else if(s=="quay phải"||s=="rẽ phải") c.action=Action::Right;
+    else if(s=="quay sang trái"||s=="quay trái"||s=="rẽ trái") c.action=Action::Left;
+    else if(s=="quay sang phải"||s=="quay phải"||s=="rẽ phải") c.action=Action::Right;
     else if(s=="dừng"||s=="dừng ngay"||s=="dừng lại") c.action=Action::Stop;
     else if(s=="đi nhanh hơn"||s=="nhanh hơn"||s=="tăng tốc") c.action=Action::Faster;
     else if(s=="đi chậm hơn"||s=="chậm hơn"||s=="giảm tốc") c.action=Action::Slower;
@@ -74,11 +76,12 @@ struct Engine {
         if(c.action==Action::Status)return true;
         if(Moving())return false; // No queue, replacement or duration accumulation.
         int l=0,r=0;
-        switch(c.action){case Action::Forward:l=r=1;break;case Action::Backward:l=r=-1;break;case Action::Left:l=-1;r=1;break;case Action::Right:l=1;r=-1;break;default:return false;}
+        switch(c.action){case Action::TestLeft:l=1;r=0;c.ms=200;break;case Action::TestRight:l=0;r=1;c.ms=200;break;case Action::Forward:l=r=1;break;case Action::Backward:l=r=-1;break;case Action::Left:l=-1;r=1;break;case Action::Right:l=1;r=-1;break;default:return false;}
         l*=invert_left?-1:1;r*=invert_right?-1:1;
         bool reverse=(last_left && l!=last_left)||(last_right&&r!=last_right);
         dead_until=reverse?std::max(now,stopped_at+150):now;
-        target_left=l*std::clamp(speed*trim_left/100,0,40);target_right=r*std::clamp(speed*trim_right/100,0,40);
+        int capped=(c.action==Action::TestLeft||c.action==Action::TestRight)?std::min(speed,20):speed;
+        target_left=l*std::clamp(capped*trim_left/100,0,40);target_right=r*std::clamp(capped*trim_right/100,0,40);
         deadline=now+std::clamp(c.ms,1,3000);active_action=c.action;return true;
     }
     void Tick(int64_t now){

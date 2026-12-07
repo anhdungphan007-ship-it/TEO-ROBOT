@@ -18,6 +18,8 @@ def download():
    url=e.headers.get('Location','')
  raise RuntimeError('Assets redirect limit')
 def main():
+ if sys.argv[1]=='--embed':
+  vn=Path(sys.argv[2]);raw=download();assert valid(raw);(vn/'main/teo_assets.bin').write_bytes(raw);(vn/'teo-assets-pin.json').write_text(json.dumps(dict(pinned_sha256=EXPECTED,size=SIZE,embedded=True,device_write=False)));print('PASS app-embedded assets verified');return
  vn=Path(sys.argv[1]);build=vn/'build';flash=json.loads((build/'flasher_args.json').read_text())['flash_files'];path=next(v for k,v in flash.items()if int(k,0)==0xa20000);target=build/path
  generated=hashlib.sha256(target.read_bytes()).hexdigest();raw=download();assert valid(raw),'Pinned assets size/SHA mismatch; no write'
  assert not valid(raw[:-1]) and not valid(bytes([raw[0]^1])+raw[1:])
