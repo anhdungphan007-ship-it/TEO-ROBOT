@@ -19,6 +19,8 @@ jobs:
   security:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      audit_report: ${{ steps.audit.outputs.report }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,15 +28,12 @@ jobs:
       - name: Fetch every repository branch and pull request history
         run: git fetch origin '+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*/head:refs/remotes/pull/*'
       - name: Scan history and all release firmware with redacted findings
+        id: audit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python vn-teo/scripts/security_audit.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: security-audit
-          path: security-audit.json
-          retention-days: 1
+        run: |
+          python vn-teo/scripts/security_audit.py
+          echo "report=$(base64 -w0 security-audit.json)" >> "$GITHUB_OUTPUT"
   firmware:
     needs: security
     if: ${{ !inputs.audit_only }}
@@ -43,10 +42,10 @@ jobs:
     container: espressif/idf:v5.5.1
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: security-audit
-          path: vn-teo/tests
+      - name: Restore sanitized security report without Actions artifacts
+        env:
+          AUDIT_REPORT: ${{ needs.security.outputs.audit_report }}
+        run: printf '%s' "$AUDIT_REPORT" | base64 -d > vn-teo/tests/security-audit.json
       - uses: actions/checkout@v4
         with:
           repository: IOT-AI-VN/xiaozhi-esp32_vietnam
