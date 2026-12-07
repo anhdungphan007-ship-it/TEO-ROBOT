@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
       publish:
-        description: Publish v1.1.1 after mandatory software checks
+        description: Publish v1.1.2 Stable after mandatory software checks
         type: boolean
         default: true
 permissions:
@@ -29,6 +29,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python vn-teo/scripts/security_audit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-audit
+          path: security-audit.json
+          retention-days: 1
   firmware:
     needs: security
     if: ${{ !inputs.audit_only }}
@@ -37,6 +43,10 @@ jobs:
     container: espressif/idf:v5.5.1
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: security-audit
+          path: vn-teo/tests
       - uses: actions/checkout@v4
         with:
           repository: IOT-AI-VN/xiaozhi-esp32_vietnam
@@ -64,7 +74,7 @@ jobs:
         run: python vn-teo/scripts/manifest_native.py
       - name: Mandatory host safety and native integration tests
         shell: bash
-        run: python vn-teo/tests/verify_v111.py vn
+        run: python vn-teo/tests/verify_v112.py vn
       - name: Build native streaming ESP32-S3 voice firmware
         shell: bash
         env:
@@ -83,7 +93,13 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           python vn-teo/scripts/package.py vn
-      - name: Publish private prerelease
+      - name: Scan newly built firmware before release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SECURITY_SCAN_DIST: '1'
+        run: python vn-teo/scripts/security_audit.py
+      - name: Publish signed Stable release
         if: inputs.publish
         shell: bash
         env:
