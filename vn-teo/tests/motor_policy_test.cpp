@@ -33,5 +33,11 @@ int main(){
  e.Stop(18300);assert(!e.Moving());
  e.inhibited=true;CommandAt(e,"tiến lên",18400);assert(!e.Execute(e.generation,18421));e.inhibited=false;
  e.Listen(false,19000);e.Vad(21000);assert(!e.Stt("tiến lên",21020));
+ // Reproduce delayed STT after a TTS state header, before any physical DAC output.
+ Engine late;late.Session(true,0);late.Listen(true,0);late.Vad(2000);late.Listen(false,2100);
+ assert(late.Stt("tiến lên",2200));assert(late.Execute(late.generation,2200));late.Tick(2210);assert(late.left>0);
+ Engine echo;echo.Session(true,0);echo.Listen(true,0);echo.Vad(2000);echo.Listen(false,2100);echo.Speaker(2150);assert(!echo.Stt("tiến lên",2200));
+ Engine stale;stale.Session(true,0);stale.Listen(true,0);stale.Vad(2000);stale.Listen(false,2100);assert(!stale.Stt("tiến lên",3200));
+ Engine no_vad;no_vad.Session(true,0);no_vad.Listen(true,0);no_vad.Listen(false,2100);assert(!no_vad.Stt("tiến lên",2200));
  std::cout<<"PASS: boot, grammar, VAD/echo, replay, session, PWM/cap/ramp, independent deadline, STOP, reversal, calibration\n";
 }

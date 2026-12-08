@@ -186,9 +186,8 @@ void Control(void *) {
 void Hardware(void *) {
   teo_full::Button key;
   bool raw_previous = false;
-  int64_t trigger = 0, turn = 0, shown = 0;
+  int64_t trigger = 0, turn = 0;
   int scan_step = 0;
-  std::string last;
   for (;;) {
     auto now = Now();
     bool down = gpio_get_level(GPIO_NUM_38) == 0;
@@ -248,20 +247,7 @@ void Hardware(void *) {
         }
       }
     }
-    try {
-      if (now - shown >= 500) {
-        shown = now;
-        auto text = TeoFull::Status();
-        if (text != last) {
-          last = text;
-          Application::GetInstance().Schedule([text]() {
-            Board::GetInstance().GetDisplay()->SetStatus(text.c_str());
-          });
-        }
-      }
-    } catch (...) {
-      ESP_LOGW("TeoFull", "No memory for TFT status; button/range continue");
-    }
+    // Conversation status is owned by Application. Do not overwrite the shared TFT status bar.
     vTaskDelay(pdMS_TO_TICKS(5));
   }
 }

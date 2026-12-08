@@ -42,11 +42,11 @@ struct Engine {
     int speed=25, left=0, right=0, target_left=0,target_right=0;
     int trim_left=100,trim_right=100; bool invert_left=false,invert_right=false;
     int last_left=0,last_right=0;
-    int64_t deadline=0, quiet_until=0, vad_at=0, grant_until=0, dead_until=0, stopped_at=0;
+    int64_t deadline=0, quiet_until=0, vad_at=0, grant_until=0, dead_until=0, stopped_at=0, turn_end=0;
     uint64_t generation=1; Command command; Action active_action=Action::None;
     static int Sign(int n){return (n>0)-(n<0);}
     bool Moving()const{return deadline!=0;}
-    void Invalidate(){grant=false;vad=false;seen=false;++generation;}
+    void Invalidate(){turn_end=0;grant=false;vad=false;seen=false;++generation;}
     void Stop(int64_t now){
         if(left)last_left=Sign(left);
         if(right)last_right=Sign(right);
@@ -54,12 +54,29 @@ struct Engine {
         left=right=target_left=target_right=0;deadline=0;active_action=Action::None;Invalidate();
     }
     void Session(bool open,int64_t now){Stop(now);online=open;listening=false;}
-    void Listen(bool on,int64_t now){listening=on;vad=false;seen=false;if(!on)Invalidate();quiet_until=std::max(quiet_until,now+1500);}
+    void Listen(bool on,int64_t now){
+        if(on==listening)return;
+        listening=on;
+        if(on){vad=false;seen=false;turn_end=0;quiet_until=std::max(quiet_until,now+1500);}
+        else { // A server TTS header may arrive before STT; actual DAC output still invalidates the turn.
+            grant=false;++generation;turn_end=now+1000;
+        }
+    }
+    const char* RejectReason(int64_t now)const{
+        if(!online)return "mat_phien_AI";
+        if(now<quiet_until)return "cho_het_tieng_loa";
+        if(!listening&&(!turn_end||now>turn_end))return "khong_trong_luot_nghe";
+        if(!vad)return "thieu_VAD_giong_noi";
+        if(seen)return "luot_da_xu_ly";
+        if(now<vad_at||now-vad_at>10000)return "luot_giong_noi_qua_han";
+        return "";
+    }
+    bool Fresh(int64_t now)const{return RejectReason(now)[0]==0;}
     void Speaker(int64_t now){quiet_until=now+1500;Invalidate();}
     void Vad(int64_t now){if(online && listening && now>=quiet_until){vad=true;seen=false;vad_at=now;InvalidateGrant();}}
     void InvalidateGrant(){grant=false;++generation;}
     bool Stt(const std::string& text,int64_t now){
-        if(!online||!listening||!vad||seen||now<quiet_until||now-vad_at>10000)return false;
+        if(!Fresh(now))return false;
         seen=true;InvalidateGrant();command=Parse(text);
         if(command.action==Action::Stop){Stop(now);return true;}
         if(command.action==Action::None)return false;

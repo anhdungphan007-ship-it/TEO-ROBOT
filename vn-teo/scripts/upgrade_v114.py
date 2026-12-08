@@ -166,3 +166,8 @@ for filename,cls,method,nextmethod,chunk in [('esp32_music.cc','Esp32Music','Dow
  p.write_text(s)
 
 p=vn/'main/features/music/esp32_radio.cc';s=p.read_text().replace('ESP_LOGE(TAG, "AAC decode error: %d", dec_ret);','ESP_LOGE(TAG, "AAC decode error: %d", dec_ret); TeoFull::MediaFailure("Giải mã AAC thất bại; xem Serial log");');p.write_text(s)
+
+p=vn/'main/display/lcd_display.cc';s=p.read_text();s='#include "boards/bread-compact-wifi-lcd/teo_full.h"\n'+s
+s=s.replace('lv_obj_set_size(teo_motor_label_, width_, 32);','lv_obj_set_size(teo_motor_label_, width_, 48);')
+s=s.replace('if (second != std::string::npos) text.resize(second);','if (second != std::string::npos) text.resize(second);\n        if(!TeoOta::Busy())text+="\\n"+TeoFull::Status();')
+p.write_text(s)

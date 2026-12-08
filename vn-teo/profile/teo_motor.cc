@@ -24,6 +24,7 @@ teo::Engine engine;
 esp_timer_handle_t timer=nullptr;
 bool ready=false;
 int maintenance_owner=0;
+const char* last_reject="";
 int64_t Now(){return esp_timer_get_time()/1000;}
 const int pins[]={4,5,6,7};
 void Low(){for(int p:pins)gpio_set_level(static_cast<gpio_num_t>(p),0);}
@@ -41,7 +42,7 @@ void Tick(void*){std::lock_guard<std::mutex> lock(mu);engine.Tick(Now());Write()
 void Disconnect(void*,esp_event_base_t,int32_t,void*){TeoMotor::Session(false);}
 std::string StatusLocked(){
     const char* state=engine.fault?"Lỗi driver":engine.Moving()?(engine.active_action==teo::Action::Forward?"Đang tiến ↑":engine.active_action==teo::Action::Backward?"Đang lùi ↓":engine.active_action==teo::Action::Left?"Quay trái ←":"Quay phải →"):"Đã dừng";
-    char b[320];snprintf(b,sizeof(b),"%s\nPWM %d/%d %lldms\nTốc độ đặt:%d%%; chỉ xác nhận PWM, chưa có encoder",state,engine.left,engine.right,static_cast<long long>(std::max<int64_t>(0,engine.deadline-Now())),engine.speed);return b;
+    char b[320];snprintf(b,sizeof(b),"%s\nPWM %d/%d %lldms\nTốc độ đặt:%d%%; chỉ xác nhận PWM, chưa có encoder",(last_reject[0]?last_reject:state),engine.left,engine.right,static_cast<long long>(std::max<int64_t>(0,engine.deadline-Now())),engine.speed);return b;
 }
 }
 namespace TeoMotor {
@@ -72,15 +73,19 @@ void Stop(){std::lock_guard<std::mutex> lock(mu);engine.Stop(Now());if(ready)Wri
 void Listen(bool on){std::lock_guard<std::mutex> lock(mu);engine.Listen(on,Now());}
 void Vad(bool speaking){if(!speaking)return;std::lock_guard<std::mutex> lock(mu);engine.Vad(Now());}
 void Stt(const std::string& text){[[maybe_unused]] bool fresh=false;{
- std::lock_guard<std::mutex> lock(mu);auto now=Now();fresh=engine.online&&engine.listening&&engine.vad&&!engine.seen&&now>=engine.quiet_until&&now-engine.vad_at<=10000;
+ std::lock_guard<std::mutex> lock(mu);auto now=Now();fresh=engine.Fresh(now);
+ last_reject=engine.RejectReason(now);
  bool parsed=engine.Stt(text,now);bool allowed=true;
 #ifndef TEO_HOST_TEST
  allowed=TeoFull::MotionAllowed();
 #endif
  [[maybe_unused]] bool executed=false;if(parsed&&engine.grant&&allowed)executed=engine.Execute(engine.generation,now);
+ if(!parsed&&fresh)last_reject="cau_lenh_chua_ho_tro";
+ if(parsed&&!executed&&engine.command.action!=teo::Action::Stop)last_reject=!allowed?"khoa_nut_nhac_cam_bien":engine.fault?"loi_driver_PWM":engine.inhibited?"dang_OTA_kiem_thu":"lenh_bi_tu_choi";
+ if(executed||(parsed&&engine.command.action==teo::Action::Stop))last_reject="";
  if(!allowed)engine.Stop(now);
  if(ready)Write();
- ESP_LOGI("TeoMotor","STT parsed=%d accepted=%d allowed=%d online=%d listen=%d vad=%d inhibit=%d fault=%d PWM=%d/%d; no encoder",parsed,executed,allowed,engine.online,engine.listening,engine.vad,engine.inhibited,engine.fault,engine.left,engine.right);
+ ESP_LOGI("TeoMotor","STT parsed=%d accepted=%d allowed=%d online=%d listen=%d vad=%d inhibit=%d fault=%d PWM=%d/%d reason=%s; no encoder",parsed,executed,allowed,engine.online,engine.listening,engine.vad,engine.inhibited,engine.fault,engine.left,engine.right,last_reject);
  }
 #ifndef TEO_HOST_TEST
  if(fresh){TeoOta::ObserveStt(text);TeoFull::Observe(text);}
