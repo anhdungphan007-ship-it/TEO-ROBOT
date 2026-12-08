@@ -1,3 +1,10 @@
+# v1.1.5 stability/display/motor scope
+- User authorizes new v1.1.5 task, inherit released v1.1.4 47cd6af. Branch feature/xiaozhi-vn-v1.1.5. Maximum TWO full hosted Ubuntu builds for this task; group changes and host tests first. No ASUS runner.
+- Fix existing media memory/lifecycle and conversation stability; no new music sources, SD, AEC, wakeword, camera or other feature expansion.
+- Preserve every GPIO, RSA key, embedded assets hash,6MB table, bootloader and NVS. New Stable must be accepted by the unmodified v1.1.4 OTA policy. Do not request USB if compatible; physical OTA still requires safe power and idle motors.
+- Lightweight animated face + single bottom marquee; mouth driven by real PCM metrics. Preserve sensor25cm guard, servo21, range39/40 and offline button38.
+- Keep actual hardware tests distinct from software/CI. Preserve old releases.
+
 # v1.1.4 full-function scope (supersedes conflicting historical scopes)
 - Inherit v1.1.3 0b74922, branch feature/xiaozhi-vn-v1.1.4-full-function. At most TWO full Ubuntu-hosted builds; run host tests and preparation first. No ASUS runner.
 - User requires actual6MB slots0x20000/0x620000; robot_data0xC20000 unchanged. Embed pinned assets inside APP. Never write assets0xA20000, bootloader, table, NVS or otadata during upgrade.

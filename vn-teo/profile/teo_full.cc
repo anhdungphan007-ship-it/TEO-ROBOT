@@ -6,6 +6,7 @@
 #include "features/music/music.h"
 #include "features/music/radio.h"
 #include "mcp_server.h"
+#include "teo_face.h"
 #include "teo_full_policy.h"
 #include "teo_motor.h"
 #include "teo_motor_policy.h"
@@ -18,6 +19,7 @@
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <esp_crt_bundle.h>
+#include <esp_heap_caps.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
 #include <esp_rom_sys.h>
@@ -98,8 +100,25 @@ void Control(void *) {
     }
     try {
       auto &app = Application::GetInstance();
+      if (a == "music" || a == "next" || a == "radio" || a == "url") {
+        if (halted || TeoOta::Busy())
+          throw std::runtime_error("Đang dừng khẩn/OTA; từ chối media");
+        auto free =
+                 heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL |
+                                                        MALLOC_CAP_8BIT);
+        ESP_LOGI("TeoFull", "Media start internal=%u largest=%u PSRAM=%u",
+                 unsigned(free), unsigned(largest),
+                 unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+        if (free < 65536 || largest < 16384 ||
+            heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 262144)
+          throw std::runtime_error("Chưa đủ RAM cho media; giữ hội thoại");
+      }
       if (a == "stop" || a == "stop_error") {
         StopPlayers();
+        app.GetAudioService().ClearMediaPcm();
+        if (a == "stop_error" && !halted && !TeoOta::Busy())
+          app.Schedule([]() { Application::GetInstance().StartListening(); });
         if (a == "stop")
           Msg("Đã dừng phát");
       } else if (a == "music" || a == "next") {
@@ -186,9 +205,8 @@ void Control(void *) {
 void Hardware(void *) {
   teo_full::Button key;
   bool raw_previous = false;
-  int64_t trigger = 0, turn = 0, shown = 0;
+  int64_t trigger = 0, turn = 0;
   int scan_step = 0;
-  std::string last;
   for (;;) {
     auto now = Now();
     bool down = gpio_get_level(GPIO_NUM_38) == 0;
@@ -206,6 +224,7 @@ void Hardware(void *) {
           []() { Application::GetInstance().StartListening(); });
     }
     if (event == 2) {
+      TeoFace::Priority("Đã dừng motor, nhạc và hội thoại", 5000);
       halted = true;
       media = false;
       paused = true;
@@ -248,20 +267,8 @@ void Hardware(void *) {
         }
       }
     }
-    try {
-      if (now - shown >= 500) {
-        shown = now;
-        auto text = TeoFull::Status();
-        if (text != last) {
-          last = text;
-          Application::GetInstance().Schedule([text]() {
-            Board::GetInstance().GetDisplay()->SetStatus(text.c_str());
-          });
-        }
-      }
-    } catch (...) {
-      ESP_LOGW("TeoFull", "No memory for TFT status; button/range continue");
-    }
+    // Conversation status is owned by Application. Do not overwrite the shared
+    // TFT status bar.
     vTaskDelay(pdMS_TO_TICKS(5));
   }
 }
@@ -322,6 +329,10 @@ bool MotionAllowed() {
          teo_full::SafeRange(distance, Now() - measured, guard);
 }
 void StateChanged(int state) {
+  TeoFace::State(state == kDeviceStateListening    ? TeoFace::Listening
+                 : state == kDeviceStateSpeaking   ? TeoFace::Speaking
+                 : state == kDeviceStateConnecting ? TeoFace::Thinking
+                                                   : TeoFace::Idle);
   speaking = state == kDeviceStateSpeaking || state == kDeviceStateConnecting;
   if (state == kDeviceStateUpgrading) {
     paused = true;
@@ -331,6 +342,7 @@ void StateChanged(int state) {
 }
 void PauseMedia(bool p) { paused = p; }
 void MediaFailure(const char *reason) noexcept {
+  TeoMotor::Stop();
   media = false;
   paused = true;
   try {
@@ -345,8 +357,16 @@ size_t DacCount() { return dac; }
 void MediaWritten(size_t n) {
   if (n && media) {
     last_pcm = Now();
-    if (!played.exchange(played.load() + n))
+    if (!played.exchange(played.load() + n)) {
+      std::string current;
+      {
+        std::lock_guard<std::mutex> l(mu);
+        current = title;
+      }
+      TeoFace::Text(current.c_str());
+      TeoFace::State(TeoFace::Music);
       Msg("Đã xuất PCM tới I2S; chưa xác nhận âm thanh vật lý");
+    }
   }
 }
 void Request(const std::string &a, const std::string &v) {
@@ -374,7 +394,7 @@ std::string Status() {
                      : played ? "PCM đang phát "
                               : "Chờ PCM ") +
                         title
-                  : "TÈO v1.1.4") +
+                  : "TÈO v1.1.5") +
          " | " +
          (sensor ? (distance < 0 ? std::string("HC mất tín hiệu")
                                  : std::to_string(distance.load()) + "cm")
