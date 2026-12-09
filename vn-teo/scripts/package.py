@@ -93,7 +93,7 @@ shutil.copy(root/'docs/OTA-PUBLIC.md',out/'OTA-PUBLIC.md')
 shutil.copy(root/'tests/security-audit.json',out/'SECURITY-AUDIT.json')
 # Emergency recovery: publish APP only, never a table/assets/full image for a
 # device reporting the legacy 6MB layout. Keep exact ELF for future backtraces.
-report['baseline_commit']='47cd6af7fb85e53a185c52415ccff4a124eac108'
+report['baseline_commit']='a9d166315525daab0e34d051eb81cc5f3c493bf4'
 report['full_bin_factory_only']=False
 report['recovery_app_only']=True
 report['legacy_6mb_boot_health_supported']=True
@@ -107,9 +107,10 @@ with zipfile.ZipFile(out/f'teo-xiaozhi-vn-{version}-debug-elf.zip','w',zipfile.Z
  z.write(elf,'xiaozhi_vn.elf');z.write(mapfile,'xiaozhi_vn.map')
 for name in ('bootloader.bin','partition-table.bin','ota_data_initial.bin','assets.bin'):(out/name).unlink(missing_ok=True)
 shutil.copy(root/'docs/BOOTLOOP-REPORT.md',out/'BOOTLOOP-REPORT.md')
-for name in ['GPIO.md','HARDWARE-TEST.md','VOV-NETWORK-PROBE.json','STABILITY-REPORT.md']:shutil.copy(root/'docs'/name,out/name)
+for name in ['GPIO.md','HARDWARE-TEST.md','VOV-NETWORK-PROBE.json','STABILITY-REPORT.md','VOICE-COMMANDS.md']:shutil.copy(root/'docs'/name,out/name)
 report.update(assets_embedded_in_app=True, assets_write_at_a20000=False, physical_button_offline=True, servo_and_range_opt_in=True, vietnamese_wakeword=False, aec_enabled=False, media_pcm_hardware_tested=False)
 (out/'BUILD-REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+shutil.copy(root/'tests/network-source-probe.json',out/'NETWORK-SOURCE-PROBE.json')
 # USB archive contains only safe sparse migration files and documentation.
 exclude={'partition-table.bin','ota_data_initial.bin','assets.bin','bootloader.bin'}
 if not report['assets_identical_to_v1']:exclude.remove('assets.bin')

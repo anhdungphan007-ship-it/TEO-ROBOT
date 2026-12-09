@@ -1,4 +1,4 @@
-name: TEO Xiaozhi VN v1.1.5 signed OTA audio
+name: TEO Xiaozhi VN v1.1.6 signed OTA audio
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
       publish:
-        description: Publish v1.1.5 Stable after mandatory software checks
+        description: Publish v1.1.6 Stable after mandatory software checks
         type: boolean
         default: true
 permissions:
@@ -74,7 +74,7 @@ jobs:
         run: python vn-teo/scripts/manifest_native.py
       - name: Mandatory host safety and native integration tests
         shell: bash
-        run: python vn-teo/tests/verify_v115.py vn
+        run: python vn-teo/tests/verify_v116.py vn
       - name: Build native streaming ESP32-S3 voice firmware
         shell: bash
         env:

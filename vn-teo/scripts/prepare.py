@@ -72,3 +72,5 @@ subprocess.run([sys.executable,str(root/"scripts/upgrade_v112.py"),str(vn)],chec
 subprocess.run([sys.executable,str(root/"scripts/upgrade_v114.py"),str(vn)],check=True)
 
 subprocess.run([sys.executable,str(root/"scripts/upgrade_v115.py"),str(vn)],check=True)
+
+subprocess.run([sys.executable,str(root/"scripts/upgrade_v116.py"),str(vn)],check=True)

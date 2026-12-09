@@ -41,7 +41,7 @@ void LcdDisplay::TeoSetupFace() {
   lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_anim_duration(chat_message_label_, 3500, 0);
   lv_obj_remove_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
-  lv_label_set_text(chat_message_label_, "TÈO v1.1.5");
+  lv_label_set_text(chat_message_label_, "TÈO v1.1.6");
   teo_motor_timer_ = lv_timer_create(
       [](lv_timer_t *timer) {
         static_cast<LcdDisplay *>(lv_timer_get_user_data(timer))->TeoTickFace();

@@ -1,4 +1,4 @@
-# GPIO TÈO v1.1.4 — ESP32-S3 N16R8
+# GPIO TÈO v1.1.6 — ESP32-S3 N16R8
 
 | Bộ phận | Tín hiệu / GPIO |
 |---|---|

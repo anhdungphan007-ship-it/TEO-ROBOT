@@ -28,6 +28,7 @@
 #include <mutex>
 #include <stdexcept>
 namespace {
+std::atomic<bool> first_pcm{false};
 std::atomic<bool> button_down{false}, halted{false}, paused{false},
     speaking{false}, media{false}, guard{false}, sensor{false}, scan{false};
 std::atomic<int> distance{-1}, angle{90};
@@ -100,7 +101,18 @@ void Control(void *) {
     }
     try {
       auto &app = Application::GetInstance();
-      if (a == "music" || a == "next" || a == "radio" || a == "url") {
+      if (first_pcm.exchange(false) && media) {
+        std::string current;
+        {
+          std::lock_guard<std::mutex> l(mu);
+          current = title;
+        }
+        TeoFace::Text(current.c_str());
+        TeoFace::State(TeoFace::Music);
+        Msg("Đã xuất PCM tới I2S; chưa xác nhận âm thanh vật lý");
+      }
+      if (a == "music" || a == "next" || a == "radio" || a == "url" ||
+          a == "mp3_url") {
         if (halted || TeoOta::Busy())
           throw std::runtime_error("Đang dừng khẩn/OTA; từ chối media");
         auto free =
@@ -156,7 +168,7 @@ void Control(void *) {
           media = false;
           Msg("Đài/HTTP không khả dụng; chưa phát PCM");
         }
-      } else if (a == "url") {
+      } else if (a == "url" || a == "mp3_url") {
         StopPlayers();
         if (v.rfind("https://", 0) != 0)
           throw std::runtime_error("Chỉ cho phép HTTPS media");
@@ -168,10 +180,13 @@ void Control(void *) {
           std::lock_guard<std::mutex> l(mu);
           title = "URL audio";
         }
-        bool ok = app.GetRadio() && app.GetRadio()->PlayUrl(v, "URL audio");
+        bool mp3 = a == "mp3_url" || v.find(".mp3") != std::string::npos;
+        bool ok =
+            mp3 ? (app.GetMusic() && app.GetMusic()->StartStreaming(v))
+                : (app.GetRadio() && app.GetRadio()->PlayUrl(v, "URL AAC"));
         if (!ok) {
           media = false;
-          Msg("Không mở được luồng AAC/HTTPS");
+          Msg("Không mở được MP3/AAC HTTPS; cần URL audio trực tiếp");
         }
       } else if (a == "scan") {
         if (sensor && TeoMotor::Idle()) {
@@ -186,7 +201,9 @@ void Control(void *) {
         media = false;
         Msg("Đã kết thúc phát PCM");
       }
-      if (media && requested_at && Now() - requested_at > 20000 && !played) {
+      if(media&&(paused||speaking)&&!played)requested_at=Now();
+      if (media && !paused && !speaking && requested_at &&
+          Now() - requested_at > 20000 && !played) {
         media = false;
         paused = true;
         Msg("Không có PCM sau20giây: xem HTTP/MP3/AAC Serial log");
@@ -357,16 +374,8 @@ size_t DacCount() { return dac; }
 void MediaWritten(size_t n) {
   if (n && media) {
     last_pcm = Now();
-    if (!played.exchange(played.load() + n)) {
-      std::string current;
-      {
-        std::lock_guard<std::mutex> l(mu);
-        current = title;
-      }
-      TeoFace::Text(current.c_str());
-      TeoFace::State(TeoFace::Music);
-      Msg("Đã xuất PCM tới I2S; chưa xác nhận âm thanh vật lý");
-    }
+    if (!played.fetch_add(n))
+      first_pcm = true;
   }
 }
 void Request(const std::string &a, const std::string &v) {
@@ -394,7 +403,7 @@ std::string Status() {
                      : played ? "PCM đang phát "
                               : "Chờ PCM ") +
                         title
-                  : "TÈO v1.1.5") +
+                  : "TÈO v1.1.6") +
          " | " +
          (sensor ? (distance < 0 ? std::string("HC mất tín hiệu")
                                  : std::to_string(distance.load()) + "cm")
@@ -403,7 +412,13 @@ std::string Status() {
 }
 void Observe(const std::string &text) {
   auto s = teo::Normalize(text);
-  if (s == "dừng nhạc" || s == "tắt nhạc" || s == "dừng radio")
+  if (s == "mở vov1" || s == "phát vov1" || s == "mở radio vov1")
+    Request("radio", "VOV1");
+  else if (s == "mở vov2" || s == "phát vov2" || s == "mở radio vov2")
+    Request("radio", "VOV2");
+  else if (s == "mở vov3" || s == "phát vov3" || s == "mở radio vov3")
+    Request("radio", "VOV3");
+  else if (s == "dừng nhạc" || s == "tắt nhạc" || s == "dừng radio")
     Request("stop");
   else if (s == "tạm dừng nhạc")
     Request("pause");
@@ -441,16 +456,18 @@ std::string FindMusic(const std::string &q, const std::string &artist) {
   auto id = Str(row, "identifier"), license = Str(row, "licenseurl");
   if (id.empty() || license.find("publicdomain") == std::string::npos)
     throw std::runtime_error("Không tìm thấy nguồn public-domain phù hợp");
-  body = Json("https://archive.org/metadata/" + Encode(id));
+  body = Json("https://archive.org/metadata/" + Encode(id) + "/metadata");
   j.reset(cJSON_Parse(body.c_str()));
-  auto metadata = j ? cJSON_GetObjectItem(j.get(), "metadata") : nullptr;
+  auto metadata = j ? cJSON_GetObjectItem(j.get(), "result") : nullptr;
   if (Str(metadata, "licenseurl").find("publicdomain") == std::string::npos)
     throw std::runtime_error("Metadata chưa xác nhận public-domain");
   {
     std::lock_guard<std::mutex> l(mu);
     title = Str(metadata, "title");
   }
-  auto files = j ? cJSON_GetObjectItem(j.get(), "files") : nullptr;
+  body = Json("https://archive.org/metadata/" + Encode(id) + "/files");
+  j.reset(cJSON_Parse(body.c_str()));
+  auto files = j ? cJSON_GetObjectItem(j.get(), "result") : nullptr;
   cJSON *f = nullptr;
   cJSON_ArrayForEach(f, files) {
     auto name = Str(f, "name");
@@ -463,6 +480,15 @@ std::string FindMusic(const std::string &q, const std::string &artist) {
 }
 void RegisterTools() {
   auto &m = McpServer::GetInstance();
+  m.AddTool("self.media.play_mp3",
+            "Phát URL HTTPS MP3 trực tiếp bằng Helix. Không nhận trang "
+            "HTML/Spotify/HLS. Trả trạng thái chờ; chỉ xác nhận đã xuất sau "
+            "khi có PCM I2S, không khẳng định loa vật lý.",
+            PropertyList({Property("url", kPropertyTypeString)}),
+            [](const PropertyList &p) -> ReturnValue {
+              Request("mp3_url", p["url"].value<std::string>());
+              return Status();
+            });
   m.AddTool("self.teo.status",
             "Đọc PCM thực, khoảng cách và lỗi; không xác nhận loa/bánh đã hoạt "
             "động vật lý.",

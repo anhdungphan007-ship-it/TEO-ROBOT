@@ -1,0 +1,39 @@
+{
+  "hardware_tested": false,
+  "probes": [
+    {
+      "source": "VOV1",
+      "http": 200,
+      "bytes": 262144,
+      "header": "4944330400000000003f",
+      "host_decoder_pcm_bytes": 48000,
+      "host_decode_ok": true,
+      "error": ""
+    },
+    {
+      "source": "VOV2",
+      "http": 200,
+      "bytes": 262144,
+      "header": "4944330400000000003f",
+      "host_decoder_pcm_bytes": 48000,
+      "host_decode_ok": true,
+      "error": ""
+    },
+    {
+      "source": "VOV3",
+      "http": 200,
+      "bytes": 262144,
+      "header": "4944330400000000003f",
+      "host_decoder_pcm_bytes": 48000,
+      "host_decode_ok": true,
+      "error": ""
+    },
+    {
+      "source": "Internet Archive public-domain BastaVincesti",
+      "http": 200,
+      "bytes": 262144,
+      "host_decoder_pcm_bytes": 48000,
+      "host_decode_ok": true
+    }
+  ]
+}

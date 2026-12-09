@@ -1,3 +1,5 @@
+#include "teo_face.h"
+#include <nvs.h>
 #include "teo_ota.h"
 #include "teo_public_policy.h"
 #include "teo_http_policy.h"
@@ -45,6 +47,14 @@ std::atomic<bool> ups_attested{false};
 std::atomic<int64_t> power_until{0}, last_stt{0};
 std::atomic<int> boot_verified{-1};
 std::mutex mu;
+// OTA persistence is fallible; NVS errors must never abort the robot.
+bool Save(const char* key,int32_t value,const char* text=nullptr) noexcept {
+ nvs_handle_t h=0;esp_err_t err=nvs_open("teo_ota_v111",NVS_READWRITE,&h);
+ if(err==ESP_OK){err=text?nvs_set_str(h,key,text):nvs_set_i32(h,key,value);if(err==ESP_OK)err=nvs_commit(h);nvs_close(h);}
+ if(err!=ESP_OK)ESP_LOGW("TeoOTA","NVS save failed key=%s err=%s; current session remains safe",key,esp_err_to_name(err));
+ return err==ESP_OK;
+}
+std::string PendingVersion(){nvs_handle_t h=0;if(nvs_open("teo_ota_v111",NVS_READONLY,&h)!=ESP_OK)return {};char value[32]={};size_t n=sizeof(value);auto err=nvs_get_str(h,"pending_version",value,&n);nvs_close(h);return err==ESP_OK?std::string(value):std::string();}
 std::string state = "Chưa kiểm tra";
 int progress = 0;
 constexpr const char *layout =
@@ -371,6 +381,7 @@ void Install(const std::map<std::string, std::string> &m) {
   }
   State("Đã xác minh, khởi động lại", 100);
   vTaskDelay(pdMS_TO_TICKS(500));
+  Save("pending_version",0,m.at("version").c_str());
   esp_restart();
 }
 void Console(void *) {
@@ -409,7 +420,7 @@ void Console(void *) {
       continue;
     }
     if(!strcmp(line,"TEO_OTA_UPS_STABLE\n")||!strcmp(line,"TEO_OTA_UPS_STABLE\r\n")){
-      Settings p("teo_ota_v111",true);p.SetInt("ups_attested",1);ups_attested=true;
+      ups_attested=Save("ups_attested",1);
       ESP_LOGI("TeoOTA","UPS attestation saved; voltage is not measured");
     }
     memset(line,0,sizeof(line));
@@ -441,7 +452,10 @@ void Worker(void *) {
                 20000;
         if (healthy) {
           if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
-            State("Firmware qua kiểm tra sức khỏe khởi động");
+            auto expected=PendingVersion();
+            State(expected==esp_app_get_description()->version?"Cập nhật thành công; phiên bản "+expected:"Firmware qua kiểm tra sức khỏe khởi động");
+            Save("pending_version",0,"");
+            Application::GetInstance().Schedule([](){TeoFace::Priority(TeoOta::Screen().c_str(),15000);});
             health_done = true;
           }
         } else if (now - boot_at > 120000000) {
@@ -451,10 +465,12 @@ void Worker(void *) {
       } else
         health_done = true;
     }
-      if (now-boot_at>=teo_http::BootGraceUs && (check_now.load() || now>=next)) {
+      if (now-boot_at>=teo_http::BootGraceUs && (check_now.load() || (auto_install.load()&&now>=next))) {
         if(!WifiStation::GetInstance().IsConnected()){
           check_now=false;next=now+teo_http::BackoffUs(failures++);
           State("OTA chờ mạng; AI tiếp tục, sẽ thử lại");
+        }else if(install_now.load()&&!TeoFull::MediaActive()&&TeoMotor::Idle()&&!TeoAudio::Busy()&&Application::GetInstance().GetDeviceState()!=kDeviceStateIdle){
+          Application::GetInstance().Schedule([](){Application::GetInstance().PauseForMaintenance();});
         }else if(Quiet()&&!TeoFull::MediaActive()&&TeoMotor::BeginMaintenance(3)){
           check_now=false;busy=true;
           Application::GetInstance().Schedule([](){Application::GetInstance().PauseForMaintenance();});
@@ -468,7 +484,7 @@ void Worker(void *) {
             failures=0;next=now+1800000000LL;
             if(teo_ota::Compatible(m,esp_app_get_description()->version,"stable")&&Layout()){
               candidate=std::move(m);State("Có firmware mới: "+candidate.at("version"));
-            }else{candidate.clear();install_now=false;State(Layout()?"Không có Stable mới phù hợp":"Phân vùng/assets không khớp gói OTA; giữ cấu hình, dùng APP USB");}
+            }else{candidate.clear();install_now=false;State(!Layout()?"Phân vùng/assets không khớp gói OTA; giữ cấu hình":teo_ota::Parse(m.at("version")).valid&&teo_ota::Cmp(m.at("version"),esp_app_get_description()->version)<=0?"Đang sử dụng phiên bản Stable mới nhất; không tải lại":"Bản mới không được phép triển khai hoặc không tương thích");}
           }else{
             candidate.clear();next=now+teo_http::BackoffUs(failures++);
             State(ready?"Kiểm tra OTA thất bại HTTP/TLS/manifest; tiếp tục AI, sẽ thử lại":"Hoãn OTA do thiếu tài nguyên; tiếp tục AI");
@@ -527,13 +543,16 @@ void ObserveStt(const std::string &text) {
   last_stt = esp_timer_get_time();
   TeoAudio::ObserveStt(text);
   auto s = teo::Normalize(text);
-  if(teo_public::CheckVoice(text)){install_now=true;check_now=true;}
-  if(s=="ups duy trì nguồn ổn định cho cập nhật"){Settings p("teo_ota_v111",true);p.SetInt("ups_attested",1);ups_attested=true;}
+  if(teo_public::CheckVoice(text)){RequestInstall();}
+  if(s=="ups duy trì nguồn ổn định cho cập nhật"){ups_attested=Save("ups_attested",1);}
   if (s == "xác nhận nguồn ổn định" || s == "nguồn điện ổn định")
     power_until = esp_timer_get_time() + 120000000;
 }
-void RequestCheck() { install_now=true;check_now=true; }
+void RequestCheck() { RequestInstall(); }
 void RequestInstall() {
+  TeoMotor::Stop();
+  TeoFull::Request("stop");
+  State("Yêu cầu OTA: dừng motor/media; chờ an toàn và nguồn UPS đã xác nhận");
   install_now = true;
   check_now = true;
 }
@@ -548,6 +567,7 @@ void Init() {
 }
 void RegisterTools() {
   auto &m = McpServer::GetInstance();
+  m.AddTool("self.ota.ups_confirm", "Chỉ gọi khi người dùng xác nhận rõ UPS cung cấp nguồn ổn định cho OTA lâu dài; không phải phép đo điện áp. Lưu một lần, không tự suy diễn.", PropertyList({Property("confirmed",kPropertyTypeBoolean)}), [](const PropertyList& p)->ReturnValue {bool yes=p["confirmed"].value<bool>();if(!Save("ups_attested",yes?1:0))throw std::runtime_error("Không lưu được xác nhận UPS");ups_attested=yes;return Status();});
   m.AddTool("self.ota.status",
             "Đọc phiên bản, trạng thái kiểm tra/cài OTA thực. Không tự nói cập "
             "nhật thành công khi chưa reboot và xác minh.",
@@ -570,12 +590,11 @@ void RegisterTools() {
             });
   m.AddTool("self.ota.auto_install",
             "Bật/tắt tự cài bản mới theo yêu cầu người dùng; kiểm tra định kỳ "
-            "vẫn chạy. Cần nguồn đã xác nhận cho phiên cài hoặc UPS đã được xác nhận.",
+            "chỉ chạy khi bật. Cần nguồn đã xác nhận cho phiên cài hoặc UPS đã được xác nhận.",
             PropertyList({Property("enabled", kPropertyTypeBoolean)}),
             [](const PropertyList &p) -> ReturnValue {
               auto_install = p["enabled"].value<bool>();
-              Settings s("teo_ota_v111", true);
-              s.SetInt("auto_install", auto_install ? 1 : 0);
+              if(!Save("auto_install",auto_install?1:0))throw std::runtime_error("Không lưu được lựa chọn Auto OTA");
               return Status();
             });
   m.AddTool("self.ota.channel",
@@ -586,8 +605,7 @@ void RegisterTools() {
               auto c = p["channel"].value<std::string>();
               if (c != "stable")
                 throw std::runtime_error("Chỉ cho phép Stable trong bản Public OTA");
-              Settings s("teo_ota_v111", true);
-              s.SetString("channel", c);
+              if(!Save("channel",0,c.c_str()))throw std::runtime_error("Không lưu được kênh OTA");
               RequestCheck();
               return std::string("Đã lưu kênh ") + c;
             });

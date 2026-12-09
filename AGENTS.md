@@ -1,3 +1,8 @@
+# v1.1.6 stability/audio/media/one-touch OTA scope
+- Inherit releasedv1.1.5 a9d1663; branch feature/xiaozhi-vn-v1.1.6. At most TWO full GitHub-hosted Ubuntu builds; no ASUS. Complete targeted host/module checks first.
+- Reuse pinned native Helix/ESP AAC; no SD/new music services/AEC/offline wake/camera. Preserve all GPIO,6MB table,bootloader,RSA,NVS and old releases.
+- One voice request stops motor/media then installs only newer compatible signedStable with power attestation and safe resources. Never claim voltage measured. Distinguish host/network source probes from ESP hardware/audio/rollback tests. Do not publish autoStable with known critical defects.
+
 # v1.1.5 stability/display/motor scope
 - User authorizes new v1.1.5 task, inherit released v1.1.4 47cd6af. Branch feature/xiaozhi-vn-v1.1.5. Maximum TWO full hosted Ubuntu builds for this task; group changes and host tests first. No ASUS runner.
 - Fix existing media memory/lifecycle and conversation stability; no new music sources, SD, AEC, wakeword, camera or other feature expansion.

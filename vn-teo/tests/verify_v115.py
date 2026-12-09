@@ -25,6 +25,6 @@ from manifest_native import manifest
 from verify_v114_ota import check
 with tempfile.TemporaryDirectory()as d:
  p=Path(d);(p/'app.bin').write_bytes(b'host probe');(p/'part.bin').write_bytes(b'probe')
- m=manifest(p/'app.bin',p/'part.bin',version='1.1.5');m['partition_sha256']='e350bc219885248da335e74c9fed6ce36f5eb07f4e6bc8018f43591d38695f6f'
+ m=manifest(p/'app.bin',p/'part.bin',version=(r/'profile/VERSION').read_text().strip());m['partition_sha256']='e350bc219885248da335e74c9fed6ce36f5eb07f4e6bc8018f43591d38695f6f'
  assert check(m)['released_policy_accepts']
 print('PASS exact released1.1.4 policy accepts1.1.5 metadata, rejects wrong version/channel/layout/hardware/deploy')

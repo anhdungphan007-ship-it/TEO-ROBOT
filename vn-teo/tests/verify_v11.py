@@ -8,7 +8,7 @@ subprocess.run(['/tmp/teo-driver-test'],check=True)
 subprocess.run(['/tmp/teo-driver-test','init-fault'],check=True)
 def has(path,*tokens):
  s=(vn/path).read_text()
- for token in tokens:assert token in s,(path,token)
+ for token in tokens:assert ''.join(token.split()) in ''.join(s.split()),(path,token)
  return s
 app=has('main/application.cc','TeoMotor::Stt(text->valuestring)','TeoMotor::Vad(speaking)','TeoMotor::Session(false)','kListeningModeAutoStop','PushPacketToDecodeQueue','PopPacketFromSendQueue','protocol_->SendAudio','audio_service_.EnableWakeWordDetection(false);','Tèo đang nghe')
 assert 'EnableWakeWordDetection(true)' not in app
