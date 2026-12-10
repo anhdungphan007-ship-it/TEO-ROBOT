@@ -1,28 +1,12 @@
-# TÈO Xiaozhi Việt Nam v1.1.7 — kiểm thử
+# TÈO Xiaozhi VN v1.1.8 – bản kiểm thử
 
-Kế thừa v1.1.6 ở commit `74be5a1e4e78ed5a13f4cbc28d362d081d5c3bc0`.
+Kế thừa Release nháp v1.1.7 tại commit e4084f1aae263236ad1a647e2f23016d09563725.
 
-## Reset khi mở VOV3 và MP3
+- Media khi thiếu RAM sẽ thử đóng kênh hội thoại và đợi ứng dụng xác nhận đã hoàn thành trước khi đo lại. Giữ ngưỡng 65.536 byte RAM nội, khối 16.384 byte và vùng dự trữ DMA 64 KiB. Nếu vẫn thiếu, báo lỗi trên TFT và trở lại hội thoại. MCP trả trạng thái đã nhận yêu cầu. Chỉ log đường phát khi I2S nhận PCM.
+- OTA đợi xác nhận pause thay vì dùng trạng thái idle làm bằng chứng. Kiểm tra lại RAM trước khi tải. Giữ HTTPS, RSA, SHA256, phân vùng, nguồn xác nhận và rollback.
+- Serial thử riêng từng bên với `TEO_MOTOR_TEST L 20 500`, hoặc R, duty 20/30/40%, tần số 500/1000/5000/15000 Hz. LEDC readback xác nhận cấu hình timer. Dùng oscilloscope nếu cần đo chân GPIO. Tối đa 500 ms, giữ GPIO38, ramp và giới hạn công suất.
+- Giữ jitter, gain và sơ đồ phần cứng. Nhãn chẩn đoán đọc phiên bản từ app descriptor.
 
-ELF v1.1.6 tải từ Release có SHA256 `e8a17c87f42fc70bff33d80c3d6f549af1c54f6029ce3cb5151f8c7652cc8744`. Tiền tố khớp log robot. Kết quả `xtensa-esp32s3-elf-addr2line -a -f -C -i`:
+Log v1.1.7 cho thấy RAM nội trước media 55.823–56.695 byte, lúc OTA 62.055–62.183 byte. Chưa có số RAM runtime v1.1.8 trên thiết bị. Khả năng đạt ngưỡng và mục tiêu 80 KiB, phát VOV/MP3, motor quay, và OTA qua Wi-Fi vẫn cần thử thiết bị. v1.1.7 chỉ tìm và tải nếu client hiện tại vượt được ngưỡng 65.536 byte và firmware đã có trên Stable. Sửa mã v1.1.8 không thay đổi client đang chạy.
 
-| PC | Hàm | Tệp và dòng |
-| --- | --- | --- |
-| 0x40386bc9 | panic_abort | panic.c:469 |
-| 0x40386b91 | esp_system_abort | esp_system_chip.c:87 |
-| 0x4038e876 | abort | abort.c:38 |
-| 0x421b5f67 | __cxxabiv1::__terminate | eh_terminate.cc:48 |
-| 0x421b5f9c | std::terminate | eh_terminate.cc:58 |
-| 0x421b6077 | __cxa_throw | eh_throw.cc:98 |
-| 0x4202af5a | Control | teo_full.cc:127 |
-
-Cả hai lần rơi vào nhánh dưới 65.536 byte RAM nội trước khi tạo luồng media. Lệnh `throw` đi tới `std::terminate()`. Backtrace không đủ để xác định vì sao bộ unwind không tới khối catch. Nhánh thiếu tài nguyên và từ chối URL giờ trả lỗi qua luồng dừng media và tiếp tục hội thoại. Giữ ngưỡng media và kích thước buffer. Cần xác minh khả năng phát trên thiết bị dưới cấu hình RAM đã ghi nhận.
-
-## Motor và TeoOTA
-
-- Serial `TEO_MOTOR_TEST L 20` hoặc `TEO_MOTOR_TEST R 20` chạy độc lập với STT. Các mức hợp lệ là 20, 30 và 40%. Mỗi xung tối đa 500 ms, có ramp và khoảng ngắt 150 ms. Kê bánh khỏi mặt đất. Dừng bằng GPIO38 hoặc `TEO_MOTOR_STOP`. Log ghi chân, duty, thời gian và lý do dừng. Cần đo PWM và thử tải thực để xác định nguyên nhân motor không quay.
-- TeoOTA GitHub cần 65.536 byte RAM nội, khối liên tục 16.384 byte và PSRAM 131.072 byte. Log v1.1.6 hụt 8.557 byte RAM nội ở lần thử đã cung cấp. Yêu cầu OTA thủ công khóa các đường mở lại hội thoại, ghi tài nguyên thực tế và thử lại có giới hạn. Giữ nguồn xác nhận, HTTPS, RSA, SHA256 và rollback.
-
-## Xác minh
-
-Kiểm thử host/HAL và build không đại diện cho kiểm thử trên ESP32. Cần thử VOV1/2/3, MP3 URL, Internet Archive, tạm dừng, tiếp tục, chuyển bài, GPIO38, hội thoại luân phiên với media, PWM hai motor và OTA một lệnh trên robot. Chưa có kết quả thiết bị cho v1.1.7.
+Nạp kiểm thử chỉ APP BIN vào slot đang boot theo log mới nhất: ota_0 ở 0x20000, ota_1 ở 0x620000. Tắt Erase All.

@@ -52,7 +52,7 @@ s=s.replace('if(!teo_jitter_.Ready(ms,teo_tts_ended_,esp_timer_get_time()/1000))
 p.write_text(s)
 # New regression instrumentation: heap and stack outside the high-priority PCM path.
 p=vn/'main/application.cc';s=p.read_text();needle='            clock_ticks_++;';assert needle in s
-s=s.replace(needle,needle+'''\n            static int64_t teo_diag_at=0;if(esp_timer_get_time()-teo_diag_at>=30000000&&(teo_diag_at=esp_timer_get_time())){ESP_LOGI(TAG,"TEO116 state=%d heap=%u largest=%u psram=%u stack=%u; %s",int(device_state_),unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),unsigned(uxTaskGetStackHighWaterMark(nullptr)),audio_service_.TransportStatus().c_str());}''')
+s=s.replace(needle,needle+'''\n            static int64_t teo_diag_at=0;if(esp_timer_get_time()-teo_diag_at>=30000000&&(teo_diag_at=esp_timer_get_time())){ESP_LOGI(TAG,"TEO %s state=%d heap=%u largest=%u psram=%u stack=%u; %s",esp_app_get_description()->version,int(device_state_),unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),unsigned(uxTaskGetStackHighWaterMark(nullptr)),audio_service_.TransportStatus().c_str());}''')
 p.write_text(s)
 print('PASS v116 native patch: no FFT task/unsafe copy, MP3 routing and ID3/tail fixes, bounded audio producer waits, real VAD refresh, diagnostics')
 
@@ -78,4 +78,25 @@ app_source = app_source.replace(old, 'Schedule([this]() {\n            if (TeoOt
 notification = 'Schedule([this, notification_text, notification_use_llm]() {'
 assert notification in app_source
 app_source = app_source.replace(notification, notification + '\n                    if (TeoOta::BlocksConversation()) return;')
+app_source = '#include "esp_app_desc.h"\n' + app_source
+app_source = app_source.replace('!TeoOta::BlocksConversation() &&', '!TeoOta::BlocksConversation() && !TeoFull::BlocksConversation() &&')
+app_source = app_source.replace('if (TeoOta::BlocksConversation()) return;', 'if (TeoOta::BlocksConversation() || TeoFull::BlocksConversation()) return;')
 app_path.write_text(app_source)
+
+# Tool callbacks run on the app loop; waiting for PCM here would deadlock pause.
+# The queued response is explicit and status reports real PCM or the error.
+mcp_path = vn / 'main/mcp_server.cc'
+mcp_source = mcp_path.read_text()
+for tool in ('self.music.play_song', 'self.radio.play_station', 'self.radio.play_url'):
+    start = mcp_source.index(f'AddTool("{tool}",')
+    end = mcp_source.index('});', mcp_source.index('-> ReturnValue', start)) + 3
+    tool_source = mcp_source[start:end]
+    assert 'return TeoFull::Status();' in tool_source
+    tool_source = tool_source.replace(
+        'return TeoFull::Status();',
+        'return std::string("Đã nhận yêu cầu, chưa phát. Chỉ báo đang phát nếu self.teo.status xác nhận PCM; nếu lỗi hãy báo lỗi.");')
+    tool_source = tool_source.replace('Phát bài hát online ngay lập tức.', 'Gửi yêu cầu, chờ PCM.')
+    tool_source = tool_source.replace('Starts playing the radio station immediately.', 'Queues playback. Check self.teo.status before claiming PCM.')
+    tool_source = tool_source.replace('Starts playing the radio stream immediately.', 'Queues playback. Check self.teo.status before claiming PCM.')
+    mcp_source = mcp_source[:start] + tool_source + mcp_source[end:]
+mcp_path.write_text(mcp_source)

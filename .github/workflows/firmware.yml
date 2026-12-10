@@ -1,4 +1,4 @@
-name: TEO Xiaozhi VN v1.1.7 verification
+name: TEO Xiaozhi VN v1.1.8 verification
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
       publish:
-        description: Save signed v1.1.7 as a draft for device verification
+        description: Save signed v1.1.8 as a draft for device verification
         type: boolean
         default: true
 permissions:

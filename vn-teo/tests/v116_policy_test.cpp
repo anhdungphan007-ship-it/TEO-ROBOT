@@ -21,6 +21,9 @@ int main() {
   diagnostic.Stop(1651);
   assert(!diagnostic.diagnostic && diagnostic.right == 0);
 
+  const auto command = teo::Parse("Cho motor tiến 2 giây.");
+  assert(command.action == teo::Action::Forward && command.ms == 2000);
+  assert(teo::Parse("Không cho motor tiến 2 giây").action == teo::Action::None);
   assert(teo_public::CheckVoice("Tèo, cập nhật phần mềm đi."));
   assert(teo_public::CheckVoice("Tèo ơi, cập nhật phần mềm đi"));
   for (auto s :

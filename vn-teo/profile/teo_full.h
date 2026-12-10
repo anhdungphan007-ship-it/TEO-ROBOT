@@ -4,6 +4,8 @@
 namespace TeoFull {
 void Init();void RegisterTools();void Observe(const std::string& text);
 void StateChanged(int state);bool Halted();bool MediaReady();bool MediaActive();
+bool BlocksConversation();
+bool PauseConversation();
 void Request(const std::string& action,const std::string& value="");
 void MediaFailure(const char* message) noexcept;
 void DacWritten(size_t n);size_t DacCount();void MediaWritten(size_t n);

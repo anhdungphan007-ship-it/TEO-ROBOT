@@ -30,6 +30,7 @@ int64_t Now() { return esp_timer_get_time() / 1000; }
 const int pins[] = {4, 5, 6, 7};
 constexpr int pwm_hz = 15000;
 constexpr int pwm_max = 1023;
+int diagnostic_hz = pwm_hz;
 int64_t motion_started = 0;
 const char *stop_reason = "idle";
 void Low() {
@@ -50,6 +51,11 @@ void Write() {
             ledc_update_duty(LEDC_LOW_SPEED_MODE, ch) != ESP_OK)
           failed = true;
       }
+  if (!engine.diagnostic && diagnostic_hz != pwm_hz) {
+    diagnostic_hz = pwm_hz;
+    if (ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0, pwm_hz) != ESP_OK)
+      failed = true;
+  }
   if (failed) {
     engine.fault = true;
     stop_reason = "LEDC error";
@@ -218,18 +224,31 @@ void Stop() {
   if (ready)
     Write();
 }
-bool StartSerialDiagnostic(bool left_motor, int duty) {
+bool StartSerialDiagnostic(bool left_motor, int duty, int hz) {
   std::lock_guard<std::mutex> lock(mu);
 #ifndef TEO_HOST_TEST
   if (TeoOta::BlocksConversation() || !TeoFull::MotionAllowed())
     return false;
 #endif
   const auto now = Now();
-  if (!ready || !engine.StartDiagnostic(left_motor, duty, now))
+  if ((hz != 500 && hz != 1000 && hz != 5000 && hz != pwm_hz) ||
+      !ready || !engine.StartDiagnostic(left_motor, duty, now))
     return false;
+  if (ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0, hz) != ESP_OK) {
+    engine.Stop(now);
+    Write();
+    return false;
+  }
+  diagnostic_hz = hz;
+  const unsigned configured = ledc_get_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0);
+  if (!configured) {
+    engine.Stop(now);
+    Write();
+    return false;
+  }
   motion_started = now;
-  ESP_LOGI("TeoMotor", "Serial %s: duty=%d%% (%d/1023), %d Hz, GPIO=%d, pulse=500 ms",
-           left_motor ? "left" : "right", duty, duty * pwm_max / 100, pwm_hz,
+  ESP_LOGI("TeoMotor", "Serial %s: duty=%d%% (%d/1023), %u Hz LEDC readback, GPIO=%d, pulse=500 ms",
+           left_motor ? "left" : "right", duty, duty * pwm_max / 100, configured,
            left_motor ? pins[0] : pins[2]);
   return true;
 }

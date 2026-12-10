@@ -11,6 +11,14 @@ struct ledc_timer_config_t{int speed_mode,duty_resolution,timer_num,freq_hz,clk_
 struct ledc_channel_config_t{int gpio_num,speed_mode,channel,timer_sel,duty;};
 inline int pwm[4]={};inline int gpios[4]={};inline int64_t fake_now=0;inline bool fail=false;inline int64_t period=0;
 inline int ledc_timer_config(ledc_timer_config_t* t){assert(t->freq_hz==15000);return fail?1:0;}
+inline unsigned timer_hz = 15000;
+inline int ledc_set_freq(int, int, unsigned hz) {
+  if (fail) return 1;
+  for (int duty : pwm) assert(duty == 0);
+  timer_hz = hz;
+  return ESP_OK;
+}
+inline unsigned ledc_get_freq(int, int) { return timer_hz; }
 inline int ledc_channel_config(ledc_channel_config_t* c){gpios[c->channel]=c->gpio_num;pwm[c->channel]=c->duty;return 0;}
 inline int ledc_set_duty(int,int ch,int v){pwm[ch]=v;assert(!(pwm[0]&&pwm[1]));assert(!(pwm[2]&&pwm[3]));return fail?1:0;}
 inline int ledc_update_duty(int,int){return fail?1:0;}

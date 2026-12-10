@@ -295,7 +295,7 @@ bool Quiet() {
          (state == kDeviceStateIdle || state == kDeviceStateListening) &&
          !app.IsVoiceDetected() && !TeoFull::MediaActive() && app.GetAudioService().IsIdle();
 }
-void Install(const std::map<std::string, std::string> &m) {
+bool Install(const std::map<std::string, std::string> &m) {
   if (!Layout() || !Boot())
     throw std::runtime_error(
         "Cần nạp USB bootloader rollback đúng bản, giữ partition/NVS");
@@ -308,14 +308,18 @@ void Install(const std::map<std::string, std::string> &m) {
     throw std::runtime_error("Đang bận bảo trì");
   }
   busy = true;
-  Application::GetInstance().Schedule(
-      []() { Application::GetInstance().PauseForMaintenance(); });
-  for (int i = 0; i < 100 && Application::GetInstance().GetDeviceState() !=
-                                 kDeviceStateIdle;
-       i++)
-    vTaskDelay(pdMS_TO_TICKS(20));
-  if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle)
+  if (!TeoFull::PauseConversation())
     throw std::runtime_error("Không vào được trạng thái dừng hội thoại");
+  if (!teo_http::Resources(
+          heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+          heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+          heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {
+    SafeError("RAM thay đổi trước khi tải OTA; giữ firmware hiện tại");
+    busy = false;
+    manual_pending = false;
+    TeoMotor::EndMaintenance(3);
+    return false;
+  }
   const auto part = esp_ota_get_next_update_partition(nullptr);
   const auto running = esp_ota_get_running_partition();
   size_t expected = std::stoul(m.at("size"));
@@ -383,6 +387,7 @@ void Install(const std::map<std::string, std::string> &m) {
   vTaskDelay(pdMS_TO_TICKS(500));
   Save("pending_version",0,m.at("version").c_str());
   esp_restart();
+  return true;
 }
 void Console(void *) {
   char line[512];
@@ -409,10 +414,16 @@ void Console(void *) {
     char side = 0;
     char extra = 0;
     int duty = 0;
-    if (sscanf(line, "TEO_MOTOR_TEST %c %d %c", &side, &duty, &extra) == 2 &&
-        (side == 'L' || side == 'R')) {
-      if (!TeoMotor::StartSerialDiagnostic(side == 'L', duty))
-        ESP_LOGW("TeoMotor", "Serial test refused (use L/R and 20/30/40)");
+    int test_hz = 15000;
+    const int fields = sscanf(line, "TEO_MOTOR_TEST %c %d %d %c",
+                              &side, &duty, &test_hz, &extra);
+    if (fields >= 2) {
+      char tail = 0;
+      const bool legacy = fields == 2 &&
+          sscanf(line, "TEO_MOTOR_TEST %c %d %c", &side, &duty, &tail) == 2;
+      if ((!legacy && fields != 3) || (side != 'L' && side != 'R') ||
+          !TeoMotor::StartSerialDiagnostic(side == 'L', duty, test_hz))
+        ESP_LOGW("TeoMotor", "Serial: TEO_MOTOR_TEST L/R 20/30/40 [500/1000/5000/15000]");
       continue;
     }
     if (!strcmp(line, "TEO_MOTOR_STOP\n") || !strcmp(line, "TEO_MOTOR_STOP\r\n")) {
@@ -498,27 +509,25 @@ void Worker(void *) {
         } else if (Quiet() && TeoMotor::BeginMaintenance(3)) {
           const bool manual = check_now.exchange(false);
           busy = true;
-          Application::GetInstance().Schedule(
-              []() { Application::GetInstance().PauseForMaintenance(); });
-          for (int i = 0; i < 100 &&
-               Application::GetInstance().GetDeviceState() != kDeviceStateIdle;
-               ++i)
-            vTaskDelay(pdMS_TO_TICKS(20));
+          const auto before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+          const bool stopped = TeoFull::PauseConversation();
           const auto free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
           const auto largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
           const auto psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-          const bool ready = Application::GetInstance().GetDeviceState() == kDeviceStateIdle &&
+          const bool ready = stopped &&
                              teo_http::Resources(free, largest, psram);
           ESP_LOGI("TeoOTA", "GitHub Stable RAM: internal=%u/%u largest=%u/%u PSRAM=%u/%u",
                    unsigned(free), unsigned(teo_http::MinInternal),
                    unsigned(largest), unsigned(teo_http::MinLargest),
                    unsigned(psram), unsigned(teo_http::MinPsram));
+          ESP_LOGI("TeoOTA", "Pause acknowledged=%d internal before=%u delta=%d stack_min=%u",
+                   stopped, unsigned(before), int(free) - int(before),
+                   unsigned(uxTaskGetStackHighWaterMark(nullptr)));
           std::map<std::string,std::string> m;
           bool success=false;
           if(ready){State("Đang kiểm tra GitHub Stable",0);success=Latest(m);}
           if(success){
             failures=0;next=now+1800000000LL;
-            manual_retries = 0;
             manual_retry_at = 0;
             if(teo_ota::Compatible(m,esp_app_get_description()->version,"stable")&&Layout()){
               candidate=std::move(m);State("Có firmware mới: "+candidate.at("version"));
@@ -540,6 +549,7 @@ void Worker(void *) {
           }
           busy=false;TeoMotor::EndMaintenance(3);
           if (!install_now.load()) {
+            manual_retries = 0;
             manual_pending = false;
           }
         } // Busy voice/motor: retain request, never interrupt a spoken turn.
@@ -559,7 +569,15 @@ void Worker(void *) {
           const bool manual = install_now.exchange(false);
           if (manual)
             manual_pending = true;
-          Install(candidate);
+          if (!Install(candidate)) {
+            candidate.clear();
+            next = now + teo_http::BackoffUs(failures++);
+            if (manual && manual_retries++ < 2)
+              check_now = install_now = manual_pending = true;
+            else
+              manual_retries = 0;
+            manual_retry_at = next;
+          }
         }
       }
     } catch (const std::exception &e) {

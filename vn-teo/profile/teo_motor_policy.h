@@ -45,7 +45,7 @@ inline std::string Normalize(std::string s) {
     s.pop_back();
   while (!s.empty() && s.front() == ' ')
     s.erase(0, 1);
-  for (auto p : {"tèo ơi, ", "tèo ơi ", "tèo, ", "tèo ", "hãy ", "cho robot "})
+  for (auto p : {"tèo ơi, ", "tèo ơi ", "tèo, ", "tèo ", "hãy ", "cho robot ", "cho motor "})
     if (s.rfind(p, 0) == 0) {
       s.erase(0, std::string(p).size());
       break;

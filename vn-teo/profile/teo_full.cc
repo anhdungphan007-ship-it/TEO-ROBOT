@@ -28,7 +28,7 @@
 #include <mutex>
 #include <stdexcept>
 namespace {
-std::atomic<bool> first_pcm{false};
+std::atomic<bool> first_pcm{false}, exclusive_media{false};
 std::atomic<bool> button_down{false}, halted{false}, paused{false},
     speaking{false}, media{false}, guard{false}, sensor{false}, scan{false};
 std::atomic<int> distance{-1}, angle{90};
@@ -117,24 +117,33 @@ void Control(void *) {
           ESP_LOGW("TeoFull", "Media rejected during emergency stop/OTA");
           continue;
         }
-        auto free =
-                 heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-             largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL |
-                                                        MALLOC_CAP_8BIT);
-        ESP_LOGI("TeoFull", "Media start internal=%u largest=%u PSRAM=%u",
-                 unsigned(free), unsigned(largest),
-                 unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
-        if (free < 65536 || largest < 16384 ||
-            heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 262144) {
-          ESP_LOGW("TeoFull", "Media needs internal=65536 largest=16384 PSRAM=262144");
-          TeoFull::MediaFailure("Chưa đủ RAM cho media; trở về hội thoại");
+        auto available = [] {
+          return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        };
+        const auto before = available();
+        if (before < 65536 && !exclusive_media.exchange(true)) {
+          if (!TeoFull::PauseConversation()) {
+            TeoFull::MediaFailure("Không tạm ngừng được hội thoại; media chưa phát");
+            continue;
+          }
+        }
+        const auto free = available();
+        const auto largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        const auto psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        ESP_LOGI("TeoFull", "Media internal before=%u after=%u largest=%u PSRAM=%u stack_min=%u",
+                 unsigned(before), unsigned(free), unsigned(largest), unsigned(psram),
+                 unsigned(uxTaskGetStackHighWaterMark(nullptr)));
+        if (halted || TeoOta::BlocksConversation() || free < 65536 ||
+            largest < 16384 || psram < 262144) {
+          TeoFull::MediaFailure("Media chưa phát; kiểm tra OTA/an toàn và RAM sau khi dừng AI");
           continue;
         }
       }
-      if (a == "stop" || a == "stop_error") {
+      if (a == "stop" || a == "stop_error" || a == "stop_listen") {
         StopPlayers();
         app.GetAudioService().ClearMediaPcm();
-        if (a == "stop_error" && !halted && !TeoOta::Busy())
+        exclusive_media = false;
+        if (a != "stop" && !halted && !TeoOta::BlocksConversation())
           app.Schedule([]() { Application::GetInstance().StartListening(); });
         if (a == "stop")
           Msg("Đã dừng phát");
@@ -203,6 +212,7 @@ void Control(void *) {
           !(app.GetMusic() && app.GetMusic()->IsPlaying()) &&
           !(app.GetRadio() && app.GetRadio()->IsPlaying())) {
         media = false;
+        exclusive_media = false;
         Msg("Đã kết thúc phát PCM");
       }
       if(media&&(paused||speaking)&&!played)requested_at=Now();
@@ -213,9 +223,7 @@ void Control(void *) {
     } catch (const std::exception &e) {
       TeoFull::MediaFailure(e.what());
     } catch (...) {
-      media = false;
-      paused = true;
-      ESP_LOGE("TeoFull", "Control allocation failure");
+      TeoFull::MediaFailure("Lỗi tác vụ media");
     }
     vTaskDelay(pdMS_TO_TICKS(20));
   }
@@ -238,8 +246,11 @@ void Hardware(void *) {
     if (event == 1) {
       halted = false;
       paused = true;
-      Application::GetInstance().Schedule(
-          []() { Application::GetInstance().StartListening(); });
+      if (exclusive_media)
+        TeoFull::Request("stop_listen");
+      else
+        Application::GetInstance().Schedule(
+            []() { Application::GetInstance().StartListening(); });
     }
     if (event == 2) {
       TeoFace::Priority("Đã dừng motor, nhạc và hội thoại", 5000);
@@ -337,12 +348,32 @@ void Init() {
     ESP_LOGE("TeoFull", "Media task unavailable");
 }
 bool Halted() { return halted; }
-bool MediaActive() { return media; }
+bool MediaActive() { return media || exclusive_media; }
+bool BlocksConversation() { return exclusive_media; }
+// Idle alone can be observed before the application consumes the pause request.
+bool PauseConversation() {
+  enum class Pause { Queued, Running, Done, Cancelled };
+  auto state = std::make_shared<std::atomic<Pause>>(Pause::Queued);
+  auto &app = Application::GetInstance();
+  app.Schedule([state]() {
+    auto queued = Pause::Queued;
+    if (!state->compare_exchange_strong(queued, Pause::Running))
+      return;
+    Application::GetInstance().PauseForMaintenance();
+    state->store(Pause::Done);
+  });
+  for (int i = 0; i < 100 && state->load() != Pause::Done; ++i)
+    vTaskDelay(pdMS_TO_TICKS(20));
+  auto queued = Pause::Queued;
+  state->compare_exchange_strong(queued, Pause::Cancelled);
+  return state->load() == Pause::Done && app.GetDeviceState() == kDeviceStateIdle;
+}
+
 bool MediaReady() {
   return media && !paused && !speaking && !TeoOta::Busy() && !halted;
 }
 bool MotionAllowed() {
-  return !button_down && !halted && !media &&
+  return !button_down && !halted && !MediaActive() &&
          (!guard || (!scan && angle == 90 && measured > servo_at + 200)) &&
          teo_full::SafeRange(distance, Now() - measured, guard);
 }
@@ -366,6 +397,7 @@ void MediaFailure(const char *reason) noexcept {
   try {
     Request("stop_error");
     Msg(reason);
+    TeoFace::Priority(reason, 5000);
   } catch (...) {
     ESP_LOGE("TeoFull", "Media failed, no memory for UI");
   }
@@ -388,7 +420,7 @@ void Request(const std::string &a, const std::string &v) {
     paused = false;
     return;
   }
-  if (a == "stop") {
+  if (a == "stop" || a == "stop_listen") {
     paused = true;
     media = false;
   }
@@ -404,7 +436,7 @@ std::string Status() {
                      : played ? "PCM đang phát "
                               : "Chờ PCM ") +
                         title
-                  : "TÈO v1.1.6") +
+                  : "TÈO") +
          " | " +
          (sensor ? (distance < 0 ? std::string("HC mất tín hiệu")
                                  : std::to_string(distance.load()) + "cm")

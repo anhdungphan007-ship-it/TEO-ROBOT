@@ -93,7 +93,7 @@ shutil.copy(root/'docs/OTA-PUBLIC.md',out/'OTA-PUBLIC.md')
 shutil.copy(root/'tests/security-audit.json',out/'SECURITY-AUDIT.json')
 # Emergency recovery: publish APP only, never a table/assets/full image for a
 # device reporting the legacy 6MB layout. Keep exact ELF for future backtraces.
-report['baseline_commit']='74be5a1e4e78ed5a13f4cbc28d362d081d5c3bc0'
+report['baseline_commit']='e4084f1aae263236ad1a647e2f23016d09563725'
 report['full_bin_factory_only']=False
 report['recovery_app_only']=True
 report['legacy_6mb_boot_health_supported']=True

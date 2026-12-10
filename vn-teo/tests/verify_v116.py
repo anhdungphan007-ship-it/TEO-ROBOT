@@ -22,6 +22,6 @@ from manifest_native import manifest
 from verify_v114_ota import check
 with tempfile.TemporaryDirectory()as d:
  p=Path(d);(p/'a').write_bytes(b'probe');(p/'p').write_bytes(b'probe')
- m=manifest(p/'a',p/'p');m['partition_sha256']='e350bc219885248da335e74c9fed6ce36f5eb07f4e6bc8018f43591d38695f6f';assert check(m,current='1.1.5')['released_policy_accepts']
-x=json.loads((r/'test-results.json').read_text());x.update(version='1.1.6',v115_ota_policy_identical=True,continuous_vad_replay_test=True,legacy_fft_removed=True,mp3_routing_id3_tail=True,bounded_audio_producers=True,hardware_tested=False)
+ m=manifest(p/'a',p/'p');m['partition_sha256']='e350bc219885248da335e74c9fed6ce36f5eb07f4e6bc8018f43591d38695f6f';assert check(m,current='1.1.7')['released_policy_accepts']
+x=json.loads((r/'test-results.json').read_text());x.update(version=(r/'profile/VERSION').read_text().strip(),v115_ota_policy_identical=True,continuous_vad_replay_test=True,legacy_fft_removed=True,mp3_routing_id3_tail=True,bounded_audio_producers=True,hardware_tested=False)
 (r/'test-results.json').write_text(json.dumps(x,indent=2));print('PASS v116 host/HAL regression and OTA layout/policy; device acoustics/latency/OTA still untested')
