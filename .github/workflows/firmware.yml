@@ -1,4 +1,4 @@
-name: TEO Xiaozhi VN v1.1.6 signed OTA audio
+name: TEO Xiaozhi VN v1.1.7 verification
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
       publish:
-        description: Publish v1.1.6 Stable after mandatory software checks
+        description: Save signed v1.1.7 as a draft for device verification
         type: boolean
         default: true
 permissions:
@@ -99,10 +99,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SECURITY_SCAN_DIST: '1'
         run: python vn-teo/scripts/security_audit.py
-      - name: Publish signed Stable release
+      - name: Save signed validation release as a draft
         if: inputs.publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TEO_RELEASE_DRAFT_ONLY: "1"
         run: python vn-teo/scripts/release.py
 

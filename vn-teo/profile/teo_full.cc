@@ -113,8 +113,10 @@ void Control(void *) {
       }
       if (a == "music" || a == "next" || a == "radio" || a == "url" ||
           a == "mp3_url") {
-        if (halted || TeoOta::Busy())
-          throw std::runtime_error("Đang dừng khẩn/OTA; từ chối media");
+        if (halted || TeoOta::Busy()) {
+          ESP_LOGW("TeoFull", "Media rejected during emergency stop/OTA");
+          continue;
+        }
         auto free =
                  heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
              largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL |
@@ -123,8 +125,11 @@ void Control(void *) {
                  unsigned(free), unsigned(largest),
                  unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
         if (free < 65536 || largest < 16384 ||
-            heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 262144)
-          throw std::runtime_error("Chưa đủ RAM cho media; giữ hội thoại");
+            heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 262144) {
+          ESP_LOGW("TeoFull", "Media needs internal=65536 largest=16384 PSRAM=262144");
+          TeoFull::MediaFailure("Chưa đủ RAM cho media; trở về hội thoại");
+          continue;
+        }
       }
       if (a == "stop" || a == "stop_error") {
         StopPlayers();
@@ -150,8 +155,7 @@ void Control(void *) {
         }
         bool ok = app.GetMusic() && app.GetMusic()->Download(query, "");
         if (!ok) {
-          media = false;
-          Msg("Tìm/tải MP3 không thành công; chưa phát PCM");
+          TeoFull::MediaFailure("Tìm/tải MP3 không thành công; chưa phát PCM");
         }
       } else if (a == "radio") {
         StopPlayers();
@@ -165,13 +169,14 @@ void Control(void *) {
         }
         bool ok = app.GetRadio() && app.GetRadio()->PlayStation(v);
         if (!ok) {
-          media = false;
-          Msg("Đài/HTTP không khả dụng; chưa phát PCM");
+          TeoFull::MediaFailure("Đài/HTTP không khả dụng; chưa phát PCM");
         }
       } else if (a == "url" || a == "mp3_url") {
         StopPlayers();
-        if (v.rfind("https://", 0) != 0)
-          throw std::runtime_error("Chỉ cho phép HTTPS media");
+        if (v.rfind("https://", 0) != 0) {
+          TeoFull::MediaFailure("Chỉ cho phép HTTPS media");
+          continue;
+        }
         media = true;
         paused = false;
         played = 0;
@@ -185,8 +190,7 @@ void Control(void *) {
             mp3 ? (app.GetMusic() && app.GetMusic()->StartStreaming(v))
                 : (app.GetRadio() && app.GetRadio()->PlayUrl(v, "URL AAC"));
         if (!ok) {
-          media = false;
-          Msg("Không mở được MP3/AAC HTTPS; cần URL audio trực tiếp");
+          TeoFull::MediaFailure("Không mở được MP3/AAC HTTPS; cần URL audio trực tiếp");
         }
       } else if (a == "scan") {
         if (sensor && TeoMotor::Idle()) {
@@ -204,10 +208,7 @@ void Control(void *) {
       if(media&&(paused||speaking)&&!played)requested_at=Now();
       if (media && !paused && !speaking && requested_at &&
           Now() - requested_at > 20000 && !played) {
-        media = false;
-        paused = true;
-        Msg("Không có PCM sau20giây: xem HTTP/MP3/AAC Serial log");
-        StopPlayers();
+        TeoFull::MediaFailure("Không có PCM sau 20 giây; trở về hội thoại");
       }
     } catch (const std::exception &e) {
       TeoFull::MediaFailure(e.what());

@@ -10,6 +10,9 @@ for p in sorted((root/'dist').iterdir()):
  if p.is_file():
   from urllib.parse import quote
   request(r['upload_url'].split('{')[0]+'?name='+quote(p.name),p.read_bytes(),'application/octet-stream')
+if os.environ.get('TEO_RELEASE_DRAFT_ONLY') == '1':
+ print(r['html_url'])
+ raise SystemExit(0)
 req=urllib.request.Request('https://api.github.com/repos/'+repo+'/releases/'+str(r['id']),data=b'{"draft":false}',method='PATCH',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/vnd.github+json'})
 with urllib.request.urlopen(req) as res:print(json.load(res)['html_url'])
 

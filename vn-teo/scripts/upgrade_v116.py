@@ -60,3 +60,22 @@ print('PASS v116 native patch: no FFT task/unsafe copy, MP3 routing and ID3/tail
 # Malformed server metadata is ignored rather than dereferencing null JSON strings.
 edit('main/application.cc','        auto type = cJSON_GetObjectItem(root, "type");','        auto type = cJSON_GetObjectItem(root, "type");\n        if(!cJSON_IsString(type))return;')
 edit('main/application.cc','            auto state = cJSON_GetObjectItem(root, "state");','            auto state = cJSON_GetObjectItem(root, "state");\n            if(!cJSON_IsString(state))return;')
+
+# Prevent all new listening sessions while manual TeoOTA is pending.
+app_path = vn / 'main/application.cc'
+app_source = app_path.read_text()
+old = '!TeoAudio::Busy() && !TeoOta::Busy() && !TeoFull::Halted()'
+assert old in app_source
+app_source = app_source.replace(old, '!TeoAudio::Busy() && !TeoOta::BlocksConversation() && !TeoFull::Halted()')
+for method in ('StartListening', 'ToggleChatState', 'WakeWordInvoke', 'OnWakeWordDetected', 'SetListeningMode'):
+    prefix = f'void Application::{method}('
+    if prefix in app_source:
+        start = app_source.index('{', app_source.index(prefix)) + 1
+        app_source = app_source[:start] + '\n    if (TeoOta::BlocksConversation()) return;' + app_source[start:]
+old = 'Schedule([this]() {\n            if (!protocol_->IsAudioChannelOpened()) {'
+assert old in app_source
+app_source = app_source.replace(old, 'Schedule([this]() {\n            if (TeoOta::BlocksConversation()) return;\n            if (!protocol_->IsAudioChannelOpened()) {')
+notification = 'Schedule([this, notification_text, notification_use_llm]() {'
+assert notification in app_source
+app_source = app_source.replace(notification, notification + '\n                    if (TeoOta::BlocksConversation()) return;')
+app_path.write_text(app_source)

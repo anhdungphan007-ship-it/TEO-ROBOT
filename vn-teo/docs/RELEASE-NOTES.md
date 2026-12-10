@@ -1,15 +1,28 @@
-# TÈO Xiaozhi Việt Nam v1.1.6
+# TÈO Xiaozhi Việt Nam v1.1.7 — kiểm thử
 
-Kế thừa v1.1.5 a9d166315525daab0e34d051eb81cc5f3c493bf4. Không đổi GPIO, bảng6MB, bootloader, khóa RSA, Wi-Fi/Xiaozhi hoặc NVS người dùng.
+Kế thừa v1.1.6 ở commit `74be5a1e4e78ed5a13f4cbc28d362d081d5c3bc0`.
 
-- Sửa URL MP3 bị gửi nhầm sang AAC; dùng lại Helix MP3 của upstream, ESP AAC của radio, cùng resampler/I2S hiện tại.
-- Loại bỏ tác vụ FFT cũ cạnh tranh với khuôn mặt: không còn chép PCM vào buffer FFT không kiểm tra dung lượng hoặc force-delete task FFT. Giữ khuôn mặt/mắt/miệng theo PCM và dòng chữ chạy.
-- Chuyển thông báo PCM đầu tiên ra khỏi tác vụ I2S. Giới hạn chờ producer âm thanh250ms, log thiếu dữ liệu/heap/stack; giữ jitter360ms/max500ms của v1.1.3 đến khi đo thực tế.
-- MP3: bỏ ID3 xuyên chunk ở luồng tải, giữ phần MP3 cuối sau EOF, từ chối overflow thay vì bỏ byte im lặng. Archive: đọc metadata/files riêng để tránh tải trường thừa vượt64KB.
-- VAD thực được làm mới khi MIC vẫn đang có tiếng sau cooldown; không cấp lại lệnh motor đã tiêu thụ. Giữ PWM25% mặc định/cap40%, ramp và deadtime150ms,200ms mặc định/max3s. Thêm các câu lệnh tiếng Anh đóng; không tự tăng công suất.
-- OTA: “Tèo, cập nhật phần mềm đi” dừng motor/media, chờ90s sau boot/idle/tài nguyên/nguồn, tự kiểm tra và cài Stable mới hợp lệ. Không phụ thuộc grant VAD của motor; vẫn yêu cầu phiên STT hợp lệ và cooldown chống tiếng loa. Nguồn UPS xác nhận một lần, không phải đo điện áp. Không cần bật Auto OTA cho mỗi yêu cầu thủ công. Kiểm tra30phút khi Auto OTA bật.
-- Lưu kết quả phiên bản OTA để hiển thị sau self-test; lỗi ghi NVS OTA không abort. HTTPS/RSA/SHA256/size/layout/boot hash/rollback giữ nguyên.
+## Reset khi mở VOV3 và MP3
 
-Các test host/HAL và nguồn mạng được ghi trong BUILD-REPORT/STABILITY-REPORT. Nguồn VOV1/2/3 và MP3 Archive trả HTTP200, FFmpeg host giải mã ra PCM; điều đó KHÔNG chứng minh bộ giải mã ESP32 hoặc loa thật đã chạy tốt. Chưa kiểm thử hội thoại dài, âm thanh, chuyển động hoặc OTA/rollback trên robot.
+ELF v1.1.6 tải từ Release có SHA256 `e8a17c87f42fc70bff33d80c3d6f549af1c54f6029ce3cb5151f8c7652cc8744`. Tiền tố khớp log robot. Kết quả `xtensa-esp32s3-elf-addr2line -a -f -C -i`:
 
-Không có AEC/wake word offline, nguồn nhạc mới hay tự lái. Bản này vẫn cần nhấn GPIO38 khi nhạc đang phát để nghe lệnh tin cậy. Tìm nhạc chỉ nguồn public-domain có MP3; không hứa tìm được mọi bài thương mại. Internet/máy chủ có thể gây chậm độc lập firmware. Giữ các Release cũ.
+| PC | Hàm | Tệp và dòng |
+| --- | --- | --- |
+| 0x40386bc9 | panic_abort | panic.c:469 |
+| 0x40386b91 | esp_system_abort | esp_system_chip.c:87 |
+| 0x4038e876 | abort | abort.c:38 |
+| 0x421b5f67 | __cxxabiv1::__terminate | eh_terminate.cc:48 |
+| 0x421b5f9c | std::terminate | eh_terminate.cc:58 |
+| 0x421b6077 | __cxa_throw | eh_throw.cc:98 |
+| 0x4202af5a | Control | teo_full.cc:127 |
+
+Cả hai lần rơi vào nhánh dưới 65.536 byte RAM nội trước khi tạo luồng media. Lệnh `throw` đi tới `std::terminate()`. Backtrace không đủ để xác định vì sao bộ unwind không tới khối catch. Nhánh thiếu tài nguyên và từ chối URL giờ trả lỗi qua luồng dừng media và tiếp tục hội thoại. Giữ ngưỡng media và kích thước buffer. Cần xác minh khả năng phát trên thiết bị dưới cấu hình RAM đã ghi nhận.
+
+## Motor và TeoOTA
+
+- Serial `TEO_MOTOR_TEST L 20` hoặc `TEO_MOTOR_TEST R 20` chạy độc lập với STT. Các mức hợp lệ là 20, 30 và 40%. Mỗi xung tối đa 500 ms, có ramp và khoảng ngắt 150 ms. Kê bánh khỏi mặt đất. Dừng bằng GPIO38 hoặc `TEO_MOTOR_STOP`. Log ghi chân, duty, thời gian và lý do dừng. Cần đo PWM và thử tải thực để xác định nguyên nhân motor không quay.
+- TeoOTA GitHub cần 65.536 byte RAM nội, khối liên tục 16.384 byte và PSRAM 131.072 byte. Log v1.1.6 hụt 8.557 byte RAM nội ở lần thử đã cung cấp. Yêu cầu OTA thủ công khóa các đường mở lại hội thoại, ghi tài nguyên thực tế và thử lại có giới hạn. Giữ nguồn xác nhận, HTTPS, RSA, SHA256 và rollback.
+
+## Xác minh
+
+Kiểm thử host/HAL và build không đại diện cho kiểm thử trên ESP32. Cần thử VOV1/2/3, MP3 URL, Internet Archive, tạm dừng, tiếp tục, chuyển bài, GPIO38, hội thoại luân phiên với media, PWM hai motor và OTA một lệnh trên robot. Chưa có kết quả thiết bị cho v1.1.7.

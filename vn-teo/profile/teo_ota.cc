@@ -42,7 +42,7 @@
 extern const char teo_ota_pub_start[] asm("_binary_teo_ota_public_pem_start");
 namespace {
 std::atomic<bool> busy{false}, check_now{false}, install_now{false},
-    auto_install{true};
+    auto_install{true}, manual_pending{false};
 std::atomic<bool> ups_attested{false};
 std::atomic<int64_t> power_until{0}, last_stt{0};
 std::atomic<int> boot_verified{-1};
@@ -406,6 +406,19 @@ void Console(void *) {
       });
       continue;
     }
+    char side = 0;
+    char extra = 0;
+    int duty = 0;
+    if (sscanf(line, "TEO_MOTOR_TEST %c %d %c", &side, &duty, &extra) == 2 &&
+        (side == 'L' || side == 'R')) {
+      if (!TeoMotor::StartSerialDiagnostic(side == 'L', duty))
+        ESP_LOGW("TeoMotor", "Serial test refused (use L/R and 20/30/40)");
+      continue;
+    }
+    if (!strcmp(line, "TEO_MOTOR_STOP\n") || !strcmp(line, "TEO_MOTOR_STOP\r\n")) {
+      TeoMotor::Stop();
+      continue;
+    }
     int hz = 0;
     if (sscanf(line, "TEO_DAC_TEST %d", &hz) == 1 &&
         (hz == 440 || hz == 1000)) {
@@ -432,6 +445,9 @@ void Worker(void *) {
   ESP_LOGI("TeoOTA", "Rollback bootloader hash match=%d", boot_verified.load());
   int64_t next = boot_at+teo_http::BootGraceUs;
   unsigned failures=0;
+  unsigned manual_retries = 0;
+  int64_t manual_retry_at = 0;
+  constexpr unsigned max_manual_retries = 3;
   auto assets=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_ANY,"assets");
   if(!assets)ESP_LOGW("TeoOTA","No separate assets partition: using signed app-embedded assets; no write at0xA20000");
   bool health_done = false;
@@ -465,32 +481,67 @@ void Worker(void *) {
       } else
         health_done = true;
     }
-      if (now-boot_at>=teo_http::BootGraceUs && (check_now.load() || (auto_install.load()&&now>=next))) {
-        if(!WifiStation::GetInstance().IsConnected()){
-          check_now=false;next=now+teo_http::BackoffUs(failures++);
-          State("OTA chờ mạng; AI tiếp tục, sẽ thử lại");
-        }else if(install_now.load()&&!TeoFull::MediaActive()&&TeoMotor::Idle()&&!TeoAudio::Busy()&&Application::GetInstance().GetDeviceState()!=kDeviceStateIdle){
-          Application::GetInstance().Schedule([](){Application::GetInstance().PauseForMaintenance();});
-        }else if(Quiet()&&!TeoFull::MediaActive()&&TeoMotor::BeginMaintenance(3)){
-          check_now=false;busy=true;
-          Application::GetInstance().Schedule([](){Application::GetInstance().PauseForMaintenance();});
-          for(int i=0;i<100&&Application::GetInstance().GetDeviceState()!=kDeviceStateIdle;i++)vTaskDelay(pdMS_TO_TICKS(20));
-          bool ready=Application::GetInstance().GetDeviceState()==kDeviceStateIdle&&
-            teo_http::Resources(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+      if (now - boot_at >= teo_http::BootGraceUs &&
+          ((check_now.load() && now >= manual_retry_at) ||
+           (auto_install.load() && now >= next))) {
+        if (!WifiStation::GetInstance().IsConnected()) {
+          next = now + teo_http::BackoffUs(failures++);
+          manual_retry_at = next;
+          if (check_now.load() && ++manual_retries >= max_manual_retries) {
+            check_now = false;
+            install_now = false;
+            manual_pending = false;
+            manual_retries = 0;
+            manual_retry_at = 0;
+          }
+          State("Chưa có mạng cho TeoOTA GitHub");
+        } else if (Quiet() && TeoMotor::BeginMaintenance(3)) {
+          const bool manual = check_now.exchange(false);
+          busy = true;
+          Application::GetInstance().Schedule(
+              []() { Application::GetInstance().PauseForMaintenance(); });
+          for (int i = 0; i < 100 &&
+               Application::GetInstance().GetDeviceState() != kDeviceStateIdle;
+               ++i)
+            vTaskDelay(pdMS_TO_TICKS(20));
+          const auto free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+          const auto largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+          const auto psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+          const bool ready = Application::GetInstance().GetDeviceState() == kDeviceStateIdle &&
+                             teo_http::Resources(free, largest, psram);
+          ESP_LOGI("TeoOTA", "GitHub Stable RAM: internal=%u/%u largest=%u/%u PSRAM=%u/%u",
+                   unsigned(free), unsigned(teo_http::MinInternal),
+                   unsigned(largest), unsigned(teo_http::MinLargest),
+                   unsigned(psram), unsigned(teo_http::MinPsram));
           std::map<std::string,std::string> m;
           bool success=false;
           if(ready){State("Đang kiểm tra GitHub Stable",0);success=Latest(m);}
           if(success){
             failures=0;next=now+1800000000LL;
+            manual_retries = 0;
+            manual_retry_at = 0;
             if(teo_ota::Compatible(m,esp_app_get_description()->version,"stable")&&Layout()){
               candidate=std::move(m);State("Có firmware mới: "+candidate.at("version"));
             }else{candidate.clear();install_now=false;State(!Layout()?"Phân vùng/assets không khớp gói OTA; giữ cấu hình":teo_ota::Parse(m.at("version")).valid&&teo_ota::Cmp(m.at("version"),esp_app_get_description()->version)<=0?"Đang sử dụng phiên bản Stable mới nhất; không tải lại":"Bản mới không được phép triển khai hoặc không tương thích");}
           }else{
             candidate.clear();next=now+teo_http::BackoffUs(failures++);
-            State(ready?"Kiểm tra OTA thất bại HTTP/TLS/manifest; tiếp tục AI, sẽ thử lại":"Hoãn OTA do thiếu tài nguyên; tiếp tục AI");
+            if (manual && ++manual_retries < max_manual_retries) {
+              check_now = true;
+              manual_retry_at = now + 30000000;
+              State(ready ? "TeoOTA GitHub thất bại; sẽ thử lại"
+                          : "TeoOTA thiếu RAM; sẽ thử lại");
+            } else {
+              install_now = false;
+              manual_retries = 0;
+              manual_retry_at = 0;
+              State(ready ? "TeoOTA GitHub thất bại"
+                          : "TeoOTA thiếu RAM sau kiểm tra");
+            }
           }
           busy=false;TeoMotor::EndMaintenance(3);
-          if(!success)install_now=false;
+          if (!install_now.load()) {
+            manual_pending = false;
+          }
         } // Busy voice/motor: retain request, never interrupt a spoken turn.
       }
       if ((install_now.load() || auto_install.load()) && !candidate.empty()) {
@@ -502,9 +553,12 @@ void Worker(void *) {
         } else if (now > power_until && (!ups_attested.load() || esp_reset_reason()==ESP_RST_BROWNOUT)) {
           State("Cần xác nhận nguồn ổn định trước khi cài; không đo phần trăm "
                 "pin");
-          // Retain the pending request; install only after the source is assured.
+          // Allow the user to provide the existing voice power confirmation.
+          manual_pending = false;
         } else {
-          install_now = false;
+          const bool manual = install_now.exchange(false);
+          if (manual)
+            manual_pending = true;
           Install(candidate);
         }
       }
@@ -514,10 +568,11 @@ void Worker(void *) {
       busy = false;
       TeoMotor::EndMaintenance(3);
       install_now = false;
+      manual_pending = false;
       candidate.clear();
     } catch(...) {
       ESP_LOGW("TeoOTA","Unknown OTA allocation failure: safe recovery, no reboot");
-      next=now+teo_http::BackoffUs(failures++);busy=false;TeoMotor::EndMaintenance(3);install_now=false;candidate.clear();
+      next=now+teo_http::BackoffUs(failures++);busy=false;TeoMotor::EndMaintenance(3);install_now=false;manual_pending=false;candidate.clear();
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
@@ -525,6 +580,7 @@ void Worker(void *) {
 } // namespace
 namespace TeoOta {
 bool Busy() { return busy.load(); }
+bool BlocksConversation() { return Busy() || manual_pending.load(); }
 std::string Screen() {
   std::lock_guard<std::mutex> lock(mu);
   return state + " " + std::to_string(progress) + "%";
@@ -550,6 +606,8 @@ void ObserveStt(const std::string &text) {
 }
 void RequestCheck() { RequestInstall(); }
 void RequestInstall() {
+  if (manual_pending.exchange(true))
+    return;
   TeoMotor::Stop();
   TeoFull::Request("stop");
   State("Yêu cầu OTA: dừng motor/media; chờ an toàn và nguồn UPS đã xác nhận");

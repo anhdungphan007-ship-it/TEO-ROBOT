@@ -9,6 +9,7 @@ void EndMaintenance(int owner);
 void RegisterTools();
 void Session(bool open);
 void Stop();
+bool StartSerialDiagnostic(bool left_motor, int duty);
 void Listen(bool enabled);
 void Vad(bool speaking);
 void Stt(const std::string& text);

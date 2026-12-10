@@ -28,6 +28,10 @@ int maintenance_owner = 0;
 const char *last_reject = "";
 int64_t Now() { return esp_timer_get_time() / 1000; }
 const int pins[] = {4, 5, 6, 7};
+constexpr int pwm_hz = 15000;
+constexpr int pwm_max = 1023;
+int64_t motion_started = 0;
+const char *stop_reason = "idle";
 void Low() {
   for (int p : pins)
     gpio_set_level(static_cast<gpio_num_t>(p), 0);
@@ -41,13 +45,14 @@ void Write() {
     for (int i = 0; i < 4; i++)
       if ((values[i] == 0) == (pass == 0)) {
         auto ch = static_cast<ledc_channel_t>(i);
-        if (ledc_set_duty(LEDC_LOW_SPEED_MODE, ch, values[i] * 1023 / 100) !=
+        if (ledc_set_duty(LEDC_LOW_SPEED_MODE, ch, values[i] * pwm_max / 100) !=
                 ESP_OK ||
             ledc_update_duty(LEDC_LOW_SPEED_MODE, ch) != ESP_OK)
           failed = true;
       }
   if (failed) {
     engine.fault = true;
+    stop_reason = "LEDC error";
     engine.Stop(Now());
     for (int i = 0; i < 4; i++)
       ledc_stop(LEDC_LOW_SPEED_MODE, static_cast<ledc_channel_t>(i), 0);
@@ -57,10 +62,24 @@ void Write() {
 void Tick(void *) {
   std::lock_guard<std::mutex> lock(mu);
   auto now = Now();
+#ifndef TEO_HOST_TEST
+  if (engine.diagnostic &&
+      (TeoOta::BlocksConversation() || !TeoFull::MotionAllowed())) {
+    stop_reason = "diagnostic safety interlock";
+    engine.Stop(now);
+  }
+#endif
+  if (engine.Moving() && now >= engine.deadline)
+    stop_reason = "deadline";
   engine.Tick(now);
   Write();
   static int64_t last_log = 0;
   static bool was_moving = false;
+  if (!engine.Moving() && motion_started) {
+    ESP_LOGI("TeoMotor", "Stop after %lld ms: %s",
+             static_cast<long long>(now - motion_started), stop_reason);
+    motion_started = 0;
+  }
   if ((engine.Moving() && now - last_log >= 100) ||
       (!engine.Moving() && was_moving)) {
     ESP_LOGI(
@@ -108,6 +127,7 @@ bool BeginMaintenance(int owner) {
     return false;
   maintenance_owner = owner;
   engine.inhibited = true;
+  stop_reason = "maintenance";
   engine.Stop(Now());
   if (ready)
     Write();
@@ -145,7 +165,7 @@ void Init() {
   t.speed_mode = LEDC_LOW_SPEED_MODE;
   t.duty_resolution = LEDC_TIMER_10_BIT;
   t.timer_num = LEDC_TIMER_0;
-  t.freq_hz = 15000;
+  t.freq_hz = pwm_hz;
   t.clk_cfg = LEDC_AUTO_CLK;
   esp_err_t err = ledc_timer_config(&t);
   for (int i = 0; i < 4 && err == ESP_OK; i++) {
@@ -173,6 +193,7 @@ void Init() {
                                      nullptr);
   engine.fault = err != ESP_OK;
   ready = true;
+  ESP_LOGI("TeoMotor", "LEDC %d Hz, 10 bit, GPIO 4/5/6/7", pwm_hz);
   if (engine.fault) {
     engine.Stop(Now());
     for (int i = 0; i < 4; i++)
@@ -184,15 +205,33 @@ void Init() {
 }
 void Session(bool open) {
   std::lock_guard<std::mutex> lock(mu);
+  stop_reason = "AI session transition";
   engine.Session(open, Now());
   if (ready)
     Write();
 }
 void Stop() {
   std::lock_guard<std::mutex> lock(mu);
+  if (engine.Moving())
+    stop_reason = "stop command/button/obstacle";
   engine.Stop(Now());
   if (ready)
     Write();
+}
+bool StartSerialDiagnostic(bool left_motor, int duty) {
+  std::lock_guard<std::mutex> lock(mu);
+#ifndef TEO_HOST_TEST
+  if (TeoOta::BlocksConversation() || !TeoFull::MotionAllowed())
+    return false;
+#endif
+  const auto now = Now();
+  if (!ready || !engine.StartDiagnostic(left_motor, duty, now))
+    return false;
+  motion_started = now;
+  ESP_LOGI("TeoMotor", "Serial %s: duty=%d%% (%d/1023), %d Hz, GPIO=%d, pulse=500 ms",
+           left_motor ? "left" : "right", duty, duty * pwm_max / 100, pwm_hz,
+           left_motor ? pins[0] : pins[2]);
+  return true;
 }
 void Listen(bool on) {
   std::lock_guard<std::mutex> lock(mu);
@@ -236,6 +275,14 @@ void Stt(const std::string &text) {
                     : engine.fault     ? "loi_driver_PWM"
                     : engine.inhibited ? "dang_OTA_kiem_thu"
                                        : "lenh_bi_tu_choi";
+    if (executed && engine.Moving()) {
+      motion_started = now;
+      ESP_LOGI("TeoMotor", "Voice target=%d/%d duty%%, %d Hz, duration=%lld ms",
+               engine.target_left, engine.target_right, pwm_hz,
+               static_cast<long long>(engine.deadline - now));
+    }
+    if (parsed && engine.command.action == teo::Action::Stop)
+      stop_reason = "voice stop";
     if (executed || (parsed && engine.command.action == teo::Action::Stop))
       last_reject = "";
     if (!allowed)

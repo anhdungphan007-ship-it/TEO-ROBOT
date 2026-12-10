@@ -37,7 +37,7 @@ assert ' >> 12' not in codec
 for t in ['mbedtls_pk_verify','mbedtls_sha256','esp_ota_abort','transfer.Done','esp_ota_set_boot_partition','esp_ota_mark_app_valid_cancel_rollback','esp_ota_mark_app_invalid_rollback_and_reboot','TEO_BOOT_SHA','FlashHash(0x8000,3072)','disable_auto_redirect=true','crt_bundle_attach=esp_crt_bundle_attach','1800000000LL','power_until','TeoMotor::BeginMaintenance(3)']:assert ''.join(t.split()) in compact_ota,t
 assert ota.index('transfer.Done')<ota.index('esp_ota_set_boot_partition')
 assert 'esp_flash_write' not in ota and 'nvs_flash_erase' not in ota
-for t in ['PauseForMaintenance','!TeoAudio::Busy() && !TeoOta::Busy()','TeoOta::Init()']:assert t in app,t
+for t in ['PauseForMaintenance','!TeoAudio::Busy() && !TeoOta::BlocksConversation()','TeoOta::Init()']:assert t in app,t
 for t in ['MALLOC_CAP_SPIRAM','teo_audio::WavHeader','X-TEO-Diagnostic','expires','clip=','noise_est=']:assert ''.join(t.split()) in compact_audio,t
 results=json.loads((root/'test-results.json').read_text());results.update(audio_pcm_gain_clip_wav=True,native_ota_policy=True,rsa_signature_tamper_all_fields=True,sha_size_interrupt_gates=True,rollback_api_contract=True,rollback_hardware_tested=False,ota_private_distribution_ready=False)
 (root/'test-results.json').write_text(json.dumps(results,indent=2));print('PASS v1.1.1 audio + RSA/tamper + compatibility + interrupted transaction gates. Hardware/relay deployment NOT tested.')

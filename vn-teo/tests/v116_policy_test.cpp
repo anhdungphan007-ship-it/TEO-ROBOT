@@ -5,6 +5,22 @@
 #include <iostream>
 #include <vector>
 int main() {
+  teo::Engine diagnostic;
+  assert(!diagnostic.StartDiagnostic(true, 41, 1000));
+  assert(diagnostic.StartDiagnostic(true, 40, 1000));
+  assert(!diagnostic.StartDiagnostic(false, 20, 1000));
+  diagnostic.Tick(1000);
+  assert(diagnostic.left == 2 && diagnostic.right == 0);
+  diagnostic.Tick(1500);
+  assert(!diagnostic.Moving() && diagnostic.left == 0);
+  assert(diagnostic.StartDiagnostic(false, 30, 1500));
+  diagnostic.Tick(1649);
+  assert(diagnostic.right == 0);
+  diagnostic.Tick(1650);
+  assert(diagnostic.left == 0 && diagnostic.right == 2);
+  diagnostic.Stop(1651);
+  assert(!diagnostic.diagnostic && diagnostic.right == 0);
+
   assert(teo_public::CheckVoice("Tèo, cập nhật phần mềm đi."));
   assert(teo_public::CheckVoice("Tèo ơi, cập nhật phần mềm đi"));
   for (auto s :

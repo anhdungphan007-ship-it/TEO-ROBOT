@@ -128,6 +128,7 @@ struct Engine {
   Command command;
   Action active_action = Action::None;
   static int Sign(int n) { return (n > 0) - (n < 0); }
+  bool diagnostic = false;
   bool Moving() const { return deadline != 0; }
   void Invalidate() {
     turn_end = 0;
@@ -145,6 +146,7 @@ struct Engine {
       stopped_at = now;
     left = right = target_left = target_right = 0;
     deadline = 0;
+    diagnostic = false;
     active_action = Action::None;
     Invalidate();
   }
@@ -286,8 +288,21 @@ struct Engine {
     active_action = c.action;
     return true;
   }
+  bool StartDiagnostic(bool left_motor, int duty, int64_t now) {
+    if (Moving() || inhibited || fault ||
+        (duty != 20 && duty != 30 && duty != 40))
+      return false;
+    Invalidate();
+    diagnostic = true;
+    target_left = left_motor ? duty : 0;
+    target_right = left_motor ? 0 : duty;
+    dead_until = std::max(now, stopped_at + 150);
+    deadline = dead_until + 500;
+    active_action = left_motor ? Action::TestLeft : Action::TestRight;
+    return true;
+  }
   void Tick(int64_t now) {
-    if (inhibited || !online || fault || (deadline && now >= deadline)) {
+    if (inhibited || (!online && !diagnostic) || fault || (deadline && now >= deadline)) {
       Stop(now);
       return;
     }
