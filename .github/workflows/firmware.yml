@@ -1,4 +1,4 @@
-name: TEO Xiaozhi VN v1.1.8 verification
+name: TEO Xiaozhi VN v1.1.9 verification
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
       publish:
-        description: Save signed v1.1.8 as a draft for device verification
+        description: Publish v1.1.9 USB-only prerelease
         type: boolean
         default: true
 permissions:
@@ -67,14 +67,9 @@ jobs:
           python -m pip install --disable-pip-version-check fonttools==4.61.1
           python vn-teo/scripts/pin_assets.py --embed vn
           python vn-teo/scripts/prepare.py vn
-      - name: Verify existing manifest signing key before ESP build
-        shell: bash
-        env:
-          TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
-        run: python vn-teo/scripts/manifest_native.py
       - name: Mandatory host safety and native integration tests
         shell: bash
-        run: python vn-teo/tests/verify_v116.py vn
+        run: python vn-teo/tests/verify_v119.py vn
       - name: Build native streaming ESP32-S3 voice firmware
         shell: bash
         env:
@@ -89,7 +84,7 @@ jobs:
       - name: Verify real partition offsets and package without NVS
         shell: bash
         env:
-          TEO_OTA_SIGNING_KEY: ${{ secrets.TEO_OTA_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           . "$IDF_PATH/export.sh"
           python vn-teo/scripts/package.py vn
@@ -99,11 +94,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SECURITY_SCAN_DIST: '1'
         run: python vn-teo/scripts/security_audit.py
-      - name: Save signed validation release as a draft
+      - name: Publish USB-only prerelease
         if: inputs.publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TEO_RELEASE_DRAFT_ONLY: "1"
+          TEO_USB_PRERELEASE: "1"
         run: python vn-teo/scripts/release.py
 

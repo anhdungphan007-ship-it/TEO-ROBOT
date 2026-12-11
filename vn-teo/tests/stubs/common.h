@@ -18,6 +18,7 @@ inline int ledc_set_freq(int, int, unsigned hz) {
   timer_hz = hz;
   return ESP_OK;
 }
+inline unsigned ledc_get_duty(int, int channel) { return pwm[channel]; }
 inline unsigned ledc_get_freq(int, int) { return timer_hz; }
 inline int ledc_channel_config(ledc_channel_config_t* c){gpios[c->channel]=c->gpio_num;pwm[c->channel]=c->duty;return 0;}
 inline int ledc_set_duty(int,int ch,int v){pwm[ch]=v;assert(!(pwm[0]&&pwm[1]));assert(!(pwm[2]&&pwm[3]));return fail?1:0;}

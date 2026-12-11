@@ -62,6 +62,22 @@ inline std::string Normalize(std::string s) {
 }
 inline Command Parse(std::string s) {
   s = Normalize(s);
+  // Whole-command allowlist for unaccented transcripts. Preserve question marks.
+  const std::pair<const char*, const char*> aliases[] = {
+      {"tien", "tiến"}, {"tien len", "tiến lên"}, {"tien 2 giay", "tiến 2 giây"},
+      {"tien 2 giây", "tiến 2 giây"}, {"tiến 2 giay", "tiến 2 giây"},
+      {"lui", "lùi"}, {"lui lai", "lùi lại"}, {"lui 2 giay", "lùi 2 giây"},
+      {"lui 2 giây", "lùi 2 giây"}, {"lùi 2 giay", "lùi 2 giây"},
+      {"quay trai", "quay trái"}, {"quay phai", "quay phải"},
+      {"tang toc", "tăng tốc"}, {"giam toc", "giảm tốc"},
+      {"dung ngay", "dừng ngay"}, {"thu motor trai", "thử motor trái"},
+      {"thu motor phai", "thử motor phải"},
+  };
+  for (const auto &alias : aliases)
+    if (s == alias.first) {
+      s = alias.second;
+      break;
+    }
   Command c;
   for (auto p : {" hai giây", " 2 giây", " một giây", " 1 giây", " ba giây",
                  " 3 giây"}) {
@@ -289,13 +305,18 @@ struct Engine {
     return true;
   }
   bool StartDiagnostic(bool left_motor, int duty, int64_t now) {
+    return StartDiagnostic(left_motor, !left_motor, false, duty, now);
+  }
+  bool StartDiagnostic(bool left_motor, bool right_motor, bool reverse,
+                       int duty, int64_t now) {
     if (Moving() || inhibited || fault ||
-        (duty != 20 && duty != 30 && duty != 40))
+        (!left_motor && !right_motor) || duty < 10 || duty > 40 || duty % 10 != 0)
       return false;
     Invalidate();
     diagnostic = true;
-    target_left = left_motor ? duty : 0;
-    target_right = left_motor ? 0 : duty;
+    const int signed_duty = reverse ? -duty : duty;
+    target_left = left_motor ? signed_duty : 0;
+    target_right = right_motor ? signed_duty : 0;
     dead_until = std::max(now, stopped_at + 150);
     deadline = dead_until + 500;
     active_action = left_motor ? Action::TestLeft : Action::TestRight;

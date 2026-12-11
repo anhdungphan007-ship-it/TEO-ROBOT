@@ -18,16 +18,23 @@ int main(int argc,char**){
    assert(timer_hz == 15000);
    for (int duty : pwm) assert(duty == 0);
  }
+ fake_now += 160;
+ assert(TeoMotor::StartSerialDiagnostic(true, true, true, 40, 500));
+ fake_now += 10;
+ tick(nullptr);
+ assert(pwm[0] == 0 && pwm[1] > 0 && pwm[2] == 0 && pwm[3] > 0);
+ TeoMotor::Stop();
+ assert(timer_hz == 15000);
  TeoMotor::RegisterTools();TeoMotor::Session(true);TeoMotor::Listen(true);
- fake_now=2700;TeoMotor::Vad(true);fake_now=2720;TeoMotor::Stt("tiến lên");
+ fake_now=2900;TeoMotor::Vad(true);fake_now=2920;TeoMotor::Stt("tiến lên");
  auto& tools=McpServer::GetInstance().tools;tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});
  // MCP must never generate motion from an old turn; fresh STT already executed it.
  auto generation=TeoMotor::Ticket();tools.at("self.motor.execute")(PropertyList());assert(generation==TeoMotor::Ticket());
- fake_now=2730;tick(nullptr);assert(pwm[0]>0&&pwm[1]==0&&pwm[2]>0&&pwm[3]==0);
- fake_now=2920;tick(nullptr);for(int p:pwm)assert(p==0);
- fake_now=3100;TeoMotor::Vad(true);TeoMotor::Stt("lùi lại");tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});
- fake_now=3110;tick(nullptr);assert(pwm[1]>0&&pwm[3]>0);TeoMotor::Session(false);for(int p:pwm)assert(p==0);
- TeoMotor::Session(true);TeoMotor::Listen(true);fake_now=4800;TeoMotor::Vad(true);TeoMotor::Stt("tiến hai giây");tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});
+ fake_now=2930;tick(nullptr);assert(pwm[0]>0&&pwm[1]==0&&pwm[2]>0&&pwm[3]==0);
+ fake_now=3120;tick(nullptr);for(int p:pwm)assert(p==0);
+ fake_now=3300;TeoMotor::Vad(true);TeoMotor::Stt("lùi lại");tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});
+ fake_now=3310;tick(nullptr);assert(pwm[1]>0&&pwm[3]>0);TeoMotor::Session(false);for(int p:pwm)assert(p==0);
+ TeoMotor::Session(true);TeoMotor::Listen(true);fake_now=4900;TeoMotor::Vad(true);TeoMotor::Stt("tiến hai giây");tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});
  fake_now=5000;tick(nullptr);TeoMotor::Speaker();tools.at("self.motor.stop")(PropertyList());for(int p:pwm)assert(p==0);
  fake_now=6800;TeoMotor::Vad(true);TeoMotor::Stt("tiến lên");tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});fail=true;fake_now=6810;tick(nullptr);for(int p:pwm)assert(p==0);
  assert(TeoMotor::Status().find("Lỗi driver")!=std::string::npos);

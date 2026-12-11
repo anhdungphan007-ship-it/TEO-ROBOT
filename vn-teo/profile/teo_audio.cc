@@ -6,7 +6,6 @@
 #include "settings.h"
 #include "teo_audio_policy.h"
 #include "teo_motor.h"
-#include "teo_ota.h"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -204,7 +203,7 @@ void StartCapture(int seconds) {
   if (esp_timer_get_time() > test_until.load() || test_kind.exchange(0) != 1)
     throw std::runtime_error(
         "Cần yêu cầu kiểm tra micro mới qua giọng nói hoặc Serial");
-  if (TeoOta::Busy() || Busy())
+  if (Busy())
     throw std::runtime_error("Đang bận bảo trì");
   if (!TeoMotor::BeginMaintenance(1))
     throw std::runtime_error("Đang bận bảo trì");
@@ -234,7 +233,7 @@ void StartTone(int hz) {
   if (esp_timer_get_time() > test_until.load() || test_kind.exchange(0) != 2)
     throw std::runtime_error(
         "Cần yêu cầu kiểm tra loa mới qua giọng nói hoặc Serial");
-  if (TeoOta::Busy() || Busy())
+  if (Busy())
     throw std::runtime_error("Đang bận bảo trì");
   if (!TeoMotor::BeginMaintenance(2))
     throw std::runtime_error("Đang bận bảo trì");

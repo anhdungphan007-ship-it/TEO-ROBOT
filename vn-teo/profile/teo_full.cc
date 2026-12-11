@@ -10,12 +10,13 @@
 #include "teo_full_policy.h"
 #include "teo_motor.h"
 #include "teo_motor_policy.h"
-#include "teo_ota.h"
+#include "teo_audio.h"
 #include "teo_stream.h"
 #include <algorithm>
 #include <atomic>
 #include <cJSON.h>
 #include <cstring>
+#include <cstdio>
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <esp_crt_bundle.h>
@@ -113,7 +114,7 @@ void Control(void *) {
       }
       if (a == "music" || a == "next" || a == "radio" || a == "url" ||
           a == "mp3_url") {
-        if (halted || TeoOta::Busy()) {
+        if (halted) {
           ESP_LOGW("TeoFull", "Media rejected during emergency stop/OTA");
           continue;
         }
@@ -133,9 +134,9 @@ void Control(void *) {
         ESP_LOGI("TeoFull", "Media internal before=%u after=%u largest=%u PSRAM=%u stack_min=%u",
                  unsigned(before), unsigned(free), unsigned(largest), unsigned(psram),
                  unsigned(uxTaskGetStackHighWaterMark(nullptr)));
-        if (halted || TeoOta::BlocksConversation() || free < 65536 ||
+        if (halted || free < 65536 ||
             largest < 16384 || psram < 262144) {
-          TeoFull::MediaFailure("Media chưa phát; kiểm tra OTA/an toàn và RAM sau khi dừng AI");
+          TeoFull::MediaFailure(halted ? "Media dừng vì khóa an toàn" : "Media thiếu RAM sau khi dừng AI");
           continue;
         }
       }
@@ -143,7 +144,7 @@ void Control(void *) {
         StopPlayers();
         app.GetAudioService().ClearMediaPcm();
         exclusive_media = false;
-        if (a != "stop" && !halted && !TeoOta::BlocksConversation())
+        if (a != "stop" && !halted)
           app.Schedule([]() { Application::GetInstance().StartListening(); });
         if (a == "stop")
           Msg("Đã dừng phát");
@@ -228,13 +229,77 @@ void Control(void *) {
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
+void Console(void *) {
+  char line[512];
+  for (;;) {
+    if (!fgets(line, sizeof(line), stdin)) {
+      clearerr(stdin);
+      vTaskDelay(pdMS_TO_TICKS(250));
+      continue;
+    }
+    if (!strcmp(line, "TEO_MIC_TEST\n") || !strcmp(line, "TEO_MIC_TEST\r\n")) {
+      Application::GetInstance().Schedule([]() {
+        try {
+          TeoAudio::AuthorizeSerialTest(1);
+          TeoAudio::StartCapture(5);
+          ESP_LOGI(
+              "TeoAudio",
+              "WAV test đã yêu cầu qua Serial; đọc khóa tải ở dòng tiếp theo");
+        } catch (const std::exception &e) {
+          ESP_LOGE("TeoAudio", "%s", e.what());
+        }
+      });
+      continue;
+    }
+    char side = 0, direction = 'F', extra = 0;
+    int duty = 0, test_hz = 15000;
+    if (!strncmp(line, "TEO_MOTOR_TEST ", 15)) {
+      const int fields = sscanf(line, "TEO_MOTOR_TEST %c %d %d %c %c",
+                                &side, &duty, &test_hz, &direction, &extra);
+      char tail = 0;
+      const bool short_form = fields == 2 &&
+          sscanf(line, "TEO_MOTOR_TEST %c %d %c", &side, &duty, &tail) == 2;
+      if ((!short_form && fields != 3 && fields != 4) ||
+          (side != 'L' && side != 'R' && side != 'B') ||
+          (direction != 'F' && direction != 'R') ||
+          !TeoMotor::StartSerialDiagnostic(side != 'R', side != 'L',
+                                           direction == 'R', duty, test_hz))
+        ESP_LOGW("TeoMotor", "Serial: TEO_MOTOR_TEST L/R/B 10/20/30/40 [500/1000/5000/15000 [F/R]]");
+      continue;
+    }
+    if (!strcmp(line, "TEO_MOTOR_STOP\n") || !strcmp(line, "TEO_MOTOR_STOP\r\n")) {
+      TeoMotor::Stop();
+      continue;
+    }
+    int hz = 0;
+    if (sscanf(line, "TEO_DAC_TEST %d", &hz) == 1 &&
+        (hz == 440 || hz == 1000)) {
+      Application::GetInstance().Schedule([hz]() {
+        try {
+          TeoAudio::AuthorizeSerialTest(2);
+          TeoAudio::StartTone(hz);
+        } catch (const std::exception &e) {
+          ESP_LOGE("TeoAudio", "%s", e.what());
+        }
+      });
+      continue;
+    }
+    memset(line,0,sizeof(line));
+  }
+}
+
 void Hardware(void *) {
   teo_full::Button key;
+  int64_t last_audio_tick = 0;
   bool raw_previous = false;
   int64_t trigger = 0, turn = 0;
   int scan_step = 0;
   for (;;) {
     auto now = Now();
+    if (now - last_audio_tick >= 1000) {
+      last_audio_tick = now;
+      TeoAudio::Tick();
+    }
     bool down = gpio_get_level(GPIO_NUM_38) == 0;
     button_down = down;
     if (down && !raw_previous) {
@@ -343,6 +408,8 @@ void Init() {
   if (xTaskCreate(Hardware, "teo_button_range", 4096, nullptr, 5, nullptr) !=
       pdPASS)
     ESP_LOGE("TeoFull", "Button task unavailable");
+  if (xTaskCreate(Console, "teo_serial", 4096, nullptr, 2, nullptr) != pdPASS)
+    ESP_LOGE("TeoFull", "Serial diagnostics unavailable");
   if (xTaskCreate(Control, "teo_media_control", 8192, nullptr, 2, nullptr) !=
       pdPASS)
     ESP_LOGE("TeoFull", "Media task unavailable");
@@ -370,7 +437,7 @@ bool PauseConversation() {
 }
 
 bool MediaReady() {
-  return media && !paused && !speaking && !TeoOta::Busy() && !halted;
+  return media && !paused && !speaking && !halted;
 }
 bool MotionAllowed() {
   return !button_down && !halted && !MediaActive() &&

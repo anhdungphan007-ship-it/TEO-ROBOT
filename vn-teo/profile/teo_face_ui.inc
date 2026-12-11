@@ -90,11 +90,9 @@ void LcdDisplay::TeoTickFace() {
     if (now - teo_text_check_ >= 400) {
       teo_text_check_ = now;
       std::string line =
-          TeoOta::Busy() ? TeoOta::Screen()
-                         : (!TeoMotor::Idle() ? TeoMotor::Status()
-                                              : (now - v.text_at > 15000
-                                                     ? TeoFull::Status()
-                                                     : std::string(v.text)));
+          !TeoMotor::Idle() ? TeoMotor::Status()
+                            : (now - v.text_at > 15000 ? TeoFull::Status()
+                                                     : std::string(v.text));
       if (line != teo_line_text_) {
         teo_line_text_ = line;
         auto font =

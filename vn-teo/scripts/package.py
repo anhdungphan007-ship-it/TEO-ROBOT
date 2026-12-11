@@ -57,71 +57,49 @@ report['upgrade_from_v1_native_http_uploader_layout_compatible']=report['app_onl
 report['http_ota_disabled_after_upgrade']=True
 report['ota_hardware_tested']=False
 assert report['assets_identical_to_v1'],'App-only signed OTA requires unchanged native assets'
-# A new rollback bootloader is necessary, but the native table/assets stay unchanged.
-from manifest_native import manifest,sign
-import base64
-appname=f'teo-xiaozhi-vn-{version}-app.bin'
-boot=(out/'bootloader.bin').read_bytes();boot_sha=hashlib.sha256(boot).hexdigest()
-header=(vn/'main/boards/bread-compact-wifi-lcd/teo_boot_hash.h').read_text()
-assert boot_sha in header and str(len(boot)) in header,'App does not pin packaged rollback bootloader'
-report['app_only_compatible_from_native_v1']=False
-report['app_layout_compatible_from_v1_1_0']=True
-assert boot_sha=='24e49d8d3c86dc61416fcd6eaa6b25324ffdb528966688db85c28b65f8ec0712'
-report['usb_rollback_bootloader_required']=False
-report['app_ota_compatible_from_v111_if_device_hash_matches']=True
-report['rollback_bootloader_sha256']=boot_sha
-report['rollback_enabled_in_built_bootloader']=True
-report['hardware_tested']=False
-report['http_ota_disabled_after_upgrade']=True
-report['upgrade_from_v1_native_http_uploader_layout_compatible']=False
-report['full_bin_factory_only']=True
-report['nvs_preservation_scope']='Sparse USB migration and app OTA only; factory merged BIN overwrites NVS padding'
-migration=[{'offset':hex(addr),'file':appname}for addr in [0x20000,0x620000]]
-# v1.1.1 rollback bootloader preserved bit-for-bit; no mandatory bootloader write.
-if not report['assets_identical_to_v1']:migration.append({'offset':'0xa20000','file':'assets.bin'})
-# Migration never writes otadata/partition/NVS. Flash app in both slots if selected slot is unknown.
-(out/'FLASH-OFFSETS.json').write_text(json.dumps(migration,indent=2))
-(out/'ACTUAL-BUILD-OFFSETS.json').write_text(json.dumps(report['files'],indent=2))
-lock={'repository':'anhdungphan007-ship-it/TEO-ROBOT','release':'teo-xiaozhi-vn-v1.1.1','asset':'bootloader.bin','sha256':boot_sha,'bytes':len(boot),'compatibility':'native-v111-rollback'}
-(out/'rollback_bootloader.lock.json').write_text(json.dumps(lock,indent=2))
-m=sign(manifest(out/appname,out/'partition-table.bin',version=version,channel='stable'),root/'profile/teo_ota_public.pem',os.environ['TEO_OTA_SIGNING_KEY'])
-(out/'manifest.json').write_text(json.dumps(m,ensure_ascii=False,indent=2))
-(out/'manifest.sig').write_bytes(base64.b64decode(m['signature']))
-subprocess.run([sys.executable,str(root/'tests/verify_v114_ota.py'),str(out)],check=True)
-shutil.copy(root/'profile/teo_ota_public.pem',out/'OTA-PUBLIC-KEY.pem')
-shutil.copy(root/'docs/OTA-PUBLIC.md',out/'OTA-PUBLIC.md')
-shutil.copy(root/'tests/security-audit.json',out/'SECURITY-AUDIT.json')
-# Emergency recovery: publish APP only, never a table/assets/full image for a
-# device reporting the legacy 6MB layout. Keep exact ELF for future backtraces.
-report['baseline_commit']='e4084f1aae263236ad1a647e2f23016d09563725'
-report['full_bin_factory_only']=False
-report['recovery_app_only']=True
-report['legacy_6mb_boot_health_supported']=True
-report['signed_ota_requires_exact_6mb_embedded_layout']=True
-report['physical_runtime_partition']='Required6MB layout; binary table checked in CI; device table must match. No USB/OTA table or assets write.'
-report['exact_v112_elf_retained']=False
-elf=build/'xiaozhi_vn.elf';mapfile=build/'xiaozhi_vn.map'
-assert elf.exists() and mapfile.exists()
-report['elf_sha256']=hashlib.sha256(elf.read_bytes()).hexdigest()
-with zipfile.ZipFile(out/f'teo-xiaozhi-vn-{version}-debug-elf.zip','w',zipfile.ZIP_DEFLATED) as z:
- z.write(elf,'xiaozhi_vn.elf');z.write(mapfile,'xiaozhi_vn.map')
-for name in ('bootloader.bin','partition-table.bin','ota_data_initial.bin','assets.bin'):(out/name).unlink(missing_ok=True)
-shutil.copy(root/'docs/BOOTLOOP-REPORT.md',out/'BOOTLOOP-REPORT.md')
-for name in ['GPIO.md','HARDWARE-TEST.md','VOV-NETWORK-PROBE.json','STABILITY-REPORT.md','VOICE-COMMANDS.md']:shutil.copy(root/'docs'/name,out/name)
-report.update(assets_embedded_in_app=True, assets_write_at_a20000=False, physical_button_offline=True, servo_and_range_opt_in=True, vietnamese_wakeword=False, aec_enabled=False, media_pcm_hardware_tested=False)
-(out/'BUILD-REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
-shutil.copy(root/'tests/network-source-probe.json',out/'NETWORK-SOURCE-PROBE.json')
-# USB archive contains only safe sparse migration files and documentation.
-exclude={'partition-table.bin','ota_data_initial.bin','assets.bin','bootloader.bin'}
-if not report['assets_identical_to_v1']:exclude.remove('assets.bin')
-included=[p for p in sorted(out.iterdir())if p.is_file()and p.name not in exclude and p.suffix!='.zip' and not p.name.startswith('SHA256SUMS')]
-(out/'SHA256SUMS-USB.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'for p in included))
-with zipfile.ZipFile(out/f'teo-xiaozhi-vn-{version}-usb.zip','w',zipfile.ZIP_DEFLATED)as z:
- for p in included+[out/'SHA256SUMS-USB.txt']:z.write(p,p.name)
-# OTA bundle contains only signed APP payload and matching authentication metadata.
-ota_files=[out/appname,out/'manifest.json',out/'manifest.sig',out/'OTA-PUBLIC-KEY.pem',out/'FLASH-INSTRUCTIONS.md',out/'BUILD-REPORT.json']
-(out/'SHA256SUMS-OTA.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in ota_files))
-with zipfile.ZipFile(out/f'teo-xiaozhi-vn-{version}-ota-6mb.zip','w',zipfile.ZIP_DEFLATED) as z:
- for p in ota_files+[out/'SHA256SUMS-OTA.txt']:z.write(p,p.name)
-(out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'for p in sorted(out.iterdir())if p.is_file()and p.name!='SHA256SUMS.txt'))
-print(json.dumps(report,ensure_ascii=False,indent=2))
+appname = f'teo-xiaozhi-vn-{version}-app.bin'
+app = (out / appname).read_bytes()
+assert app[32:36] == bytes.fromhex('3254cdab')
+assert app[48:80].split(b'\0',1)[0].decode() == version
+assert hashlib.sha256((out / 'bootloader.bin').read_bytes()).hexdigest() == '24e49d8d3c86dc61416fcd6eaa6b25324ffdb528966688db85c28b65f8ec0712'
+elf, mapfile = build / 'xiaozhi_vn.elf', build / 'xiaozhi_vn.map'
+nm = next(Path(p) / 'xtensa-esp32s3-elf-nm' for p in os.environ['PATH'].split(os.pathsep)
+          if (Path(p) / 'xtensa-esp32s3-elf-nm').is_file())
+symbols = subprocess.check_output([str(nm), '-C', str(elf)], text=True)
+for forbidden in ('TeoOta::', 'esp_ota_begin', 'esp_ota_write', 'esp_ota_set_boot_partition',
+                  'Ota::StartUpgrade', 'Application::UpgradeFirmware', '_binary_teo_ota_public_pem'):
+    assert forbidden not in symbols, forbidden
+for forbidden in (b'teo_signed_ota', b'self.ota.', b'self.upgrade_firmware',
+                  b'/releases/latest/download/manifest.json'):
+    assert forbidden not in app, forbidden
+for name in ('bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin'):
+    (out / name).unlink()
+(out / 'FLASH-OFFSETS.json').write_text(json.dumps({
+    'file': appname, 'active_slot_only': True,
+    'slots': {'ota_0': '0x20000', 'ota_1': '0x620000'}
+}, indent=2))
+# Read the authenticated, existing draft metadata for the exact comparison.
+import urllib.request
+url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=10"
+req = urllib.request.Request(url, headers={'Authorization': 'Bearer '+os.environ['GH_TOKEN']})
+with urllib.request.urlopen(req, timeout=30) as response:
+    releases = json.load(response)
+baseline = next(r for r in releases if r['tag_name'] == 'teo-xiaozhi-vn-v1.1.8')
+assert baseline['target_commitish'] == 'fef3759404823c8310d648c066d33bf9abca8c48'
+baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-1.1.8-app.bin')
+report.update(baseline_commit='fef3759404823c8310d648c066d33bf9abca8c48',
+              ota_client_implemented=False, usb_only=True,
+              linked_ota_checks_passed=True, app_bytes=len(app),
+              baseline_app_bytes=baseline_bytes,
+              flash_delta_bytes=len(app)-baseline_bytes,
+              elf_sha256=hashlib.sha256(elf.read_bytes()).hexdigest())
+(out / 'BUILD-REPORT.json').write_text(json.dumps(report, indent=2))
+with zipfile.ZipFile(out / f'teo-xiaozhi-vn-{version}-debug-elf.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+    z.write(elf, elf.name)
+    z.write(mapfile, mapfile.name)
+for name in ('HARDWARE-TEST.md', 'RAM-OPTIMIZATION-REPORT.md', 'MOTOR-TEST-GUIDE.md'):
+    shutil.copy(root / 'docs' / name, out / name)
+(out / 'SHA256SUMS.txt').write_text(''.join(
+    f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
+    for path in sorted(out.iterdir()) if path.is_file()))
+print(json.dumps(report, indent=2))

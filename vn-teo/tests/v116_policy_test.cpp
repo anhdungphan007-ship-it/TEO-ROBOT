@@ -21,6 +21,10 @@ int main() {
   diagnostic.Stop(1651);
   assert(!diagnostic.diagnostic && diagnostic.right == 0);
 
+  assert(teo::Parse("Lui.").action == teo::Action::Backward);
+  assert(teo::Parse("Lui 2 giay").ms == 2000);
+  assert(teo::Parse("Khong lui").action == teo::Action::None);
+  assert(teo::Parse("Lui?").action == teo::Action::None);
   const auto command = teo::Parse("Cho motor tiến 2 giây.");
   assert(command.action == teo::Action::Forward && command.ms == 2000);
   assert(teo::Parse("Không cho motor tiến 2 giây").action == teo::Action::None);

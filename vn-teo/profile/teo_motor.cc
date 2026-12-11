@@ -2,7 +2,7 @@
 #ifndef TEO_HOST_TEST
 #include "teo_face.h"
 #include "teo_full.h"
-#include "teo_ota.h"
+#include "teo_audio.h"
 #endif
 #include "mcp_server.h"
 #include "settings.h"
@@ -32,6 +32,8 @@ constexpr int pwm_hz = 15000;
 constexpr int pwm_max = 1023;
 int diagnostic_hz = pwm_hz;
 int64_t motion_started = 0;
+int64_t last_run_ms = 0;
+const char *last_run_stop = "chua_chay";
 const char *stop_reason = "idle";
 void Low() {
   for (int p : pins)
@@ -70,7 +72,7 @@ void Tick(void *) {
   auto now = Now();
 #ifndef TEO_HOST_TEST
   if (engine.diagnostic &&
-      (TeoOta::BlocksConversation() || !TeoFull::MotionAllowed())) {
+      !TeoFull::MotionAllowed()) {
     stop_reason = "diagnostic safety interlock";
     engine.Stop(now);
   }
@@ -82,6 +84,8 @@ void Tick(void *) {
   static int64_t last_log = 0;
   static bool was_moving = false;
   if (!engine.Moving() && motion_started) {
+    last_run_ms = now - motion_started;
+    last_run_stop = stop_reason;
     ESP_LOGI("TeoMotor", "Stop after %lld ms: %s",
              static_cast<long long>(now - motion_started), stop_reason);
     motion_started = 0;
@@ -95,6 +99,11 @@ void Tick(void *) {
         engine.left, engine.right,
         static_cast<long long>(std::max<int64_t>(0, engine.deadline - now)),
         engine.fault, engine.inhibited);
+    ESP_LOGI("TeoMotor", "LEDC registers GPIO4=%u GPIO5=%u GPIO6=%u GPIO7=%u",
+             unsigned(ledc_get_duty(LEDC_LOW_SPEED_MODE, static_cast<ledc_channel_t>(0))),
+             unsigned(ledc_get_duty(LEDC_LOW_SPEED_MODE, static_cast<ledc_channel_t>(1))),
+             unsigned(ledc_get_duty(LEDC_LOW_SPEED_MODE, static_cast<ledc_channel_t>(2))),
+             unsigned(ledc_get_duty(LEDC_LOW_SPEED_MODE, static_cast<ledc_channel_t>(3))));
     last_log = now;
   }
   was_moving = engine.Moving();
@@ -119,7 +128,8 @@ std::string StatusLocked() {
       (last_reject[0] ? last_reject : state), engine.left, engine.right,
       static_cast<long long>(std::max<int64_t>(0, engine.deadline - Now())),
       engine.speed);
-  return b;
+  return std::string(b) + "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
+         " ms; " + last_run_stop;
 }
 } // namespace
 namespace TeoMotor {
@@ -225,14 +235,18 @@ void Stop() {
     Write();
 }
 bool StartSerialDiagnostic(bool left_motor, int duty, int hz) {
+  return StartSerialDiagnostic(left_motor, !left_motor, false, duty, hz);
+}
+bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse,
+                           int duty, int hz) {
   std::lock_guard<std::mutex> lock(mu);
 #ifndef TEO_HOST_TEST
-  if (TeoOta::BlocksConversation() || !TeoFull::MotionAllowed())
+  if (!TeoFull::MotionAllowed())
     return false;
 #endif
   const auto now = Now();
   if ((hz != 500 && hz != 1000 && hz != 5000 && hz != pwm_hz) ||
-      !ready || !engine.StartDiagnostic(left_motor, duty, now))
+      !ready || !engine.StartDiagnostic(left_motor, right_motor, reverse, duty, now))
     return false;
   if (ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0, hz) != ESP_OK) {
     engine.Stop(now);
@@ -247,9 +261,8 @@ bool StartSerialDiagnostic(bool left_motor, int duty, int hz) {
     return false;
   }
   motion_started = now;
-  ESP_LOGI("TeoMotor", "Serial %s: duty=%d%% (%d/1023), %u Hz LEDC readback, GPIO=%d, pulse=500 ms",
-           left_motor ? "left" : "right", duty, duty * pwm_max / 100, configured,
-           left_motor ? pins[0] : pins[2]);
+  ESP_LOGI("TeoMotor", "Serial left=%d right=%d reverse=%d duty=%d%% (%d/1023), %u Hz LEDC readback, pulse=500 ms",
+           left_motor, right_motor, reverse, duty, duty * pwm_max / 100, configured);
   return true;
 }
 void Listen(bool on) {
@@ -292,7 +305,7 @@ void Stt(const std::string &text) {
     if (parsed && !executed && engine.command.action != teo::Action::Stop)
       last_reject = !allowed           ? "khoa_nut_nhac_cam_bien"
                     : engine.fault     ? "loi_driver_PWM"
-                    : engine.inhibited ? "dang_OTA_kiem_thu"
+                    : engine.inhibited ? "dang_kiem_thu"
                                        : "lenh_bi_tu_choi";
     if (executed && engine.Moving()) {
       motion_started = now;
@@ -320,7 +333,7 @@ void Stt(const std::string &text) {
   if (report_reject && teo::Parse(text).action != teo::Action::None)
     TeoFace::Priority(Status().c_str(), 5000);
   if (service_turn)
-    TeoOta::ObserveStt(text);
+    TeoAudio::ObserveStt(text);
   if (fresh)
     TeoFull::Observe(text);
 #endif
