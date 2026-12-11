@@ -43,7 +43,7 @@ s = s.replace(old, 'void AudioService::ClearMediaPcm(){std::lock_guard<std::mute
 a = s.index('void AudioService::AudioOutputTask()')
 b = s.index('void AudioService::OpusCodecTask()', a)
 output = s[a:b]
-old = '        if (!codec_->output_enabled()) {'
+old = '        if(!codec_->output_enabled()){'
 assert old in output
 output = output.replace(old, '''        std::unique_lock<std::mutex> power_lock(teo_output_power_mutex_);
         if (TeoFull::BlocksConversation() && !task->media) {

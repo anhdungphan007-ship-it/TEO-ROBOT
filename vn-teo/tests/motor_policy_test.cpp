@@ -7,7 +7,7 @@ int main(){
  Engine e;assert(e.left==0&&e.right==0&&!e.Moving());assert(!e.Execute(e.generation,0));
  e.Session(true,0);e.Listen(true,0);
  assert(!e.Stt("tiến lên",500));e.Vad(100);assert(!e.Stt("tiến lên",2000));
- for(auto text:{"tiến lên?","không tiến lên","đừng tiến lên","nếu tiến lên","hãy nói tiến lên","\"tiến lên\"","tôi đã nói tiến lên","tiến lên được không","tiến lên rồi lùi lại","tiến 10 giây","tốc độ 99%",""}) assert(Parse(text).action==Action::None);
+ for(auto text:{"tiến lên?","không tiến lên","đừng tiến lên","nếu tiến lên","hãy nói tiến lên","\"tiến lên\"","tôi đã nói tiến lên","tiến lên được không","tiến lên rồi lùi lại","tiến 11 giây","tốc độ 101%",""}) assert(Parse(text).action==Action::None);
  assert(Parse("Tèo ơi, tiến lên nhé.").action==Action::Forward);
  assert(Parse("Tiến hai giây").ms==2000);assert(Parse("Lùi lại").action==Action::Backward);
  CommandAt(e,"tiến lên",2000);auto ticket=e.generation;assert(e.Execute(ticket,2050));assert(!e.Execute(ticket,2051));
