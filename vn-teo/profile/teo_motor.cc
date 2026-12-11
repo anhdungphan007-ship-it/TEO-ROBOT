@@ -40,6 +40,7 @@ void Low() {
     gpio_set_level(static_cast<gpio_num_t>(p), 0);
 }
 void Write() {
+  if (engine.fault) return;
   int values[] = {std::max(engine.left, 0), std::max(-engine.left, 0),
                   std::max(engine.right, 0), std::max(-engine.right, 0)};
   bool failed = false;
@@ -60,6 +61,7 @@ void Write() {
   }
   if (failed) {
     engine.fault = true;
+    engine.armed = false;
     stop_reason = "LEDC error";
     engine.Stop(Now());
     for (int i = 0; i < 4; i++)
@@ -71,10 +73,12 @@ void Tick(void *) {
   std::lock_guard<std::mutex> lock(mu);
   auto now = Now();
 #ifndef TEO_HOST_TEST
-  if (engine.diagnostic &&
-      !TeoFull::MotionAllowed()) {
-    stop_reason = "diagnostic safety interlock";
-    engine.Stop(now);
+  if (engine.Moving()) {
+    if (const char *block = TeoFull::MotionBlock()) {
+      stop_reason = block;
+      engine.armed = false;
+      engine.Stop(now);
+    }
   }
 #endif
   if (engine.Moving() && now >= engine.deadline)
@@ -128,7 +132,16 @@ std::string StatusLocked() {
       (last_reject[0] ? last_reject : state), engine.left, engine.right,
       static_cast<long long>(engine.deadline == INT64_MAX ? -1 : std::max<int64_t>(0, engine.deadline - Now())),
       engine.speed);
-  return std::string(b) + "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
+  const char *lock = engine.fault ? "loi_driver_PWM" :
+      engine.emergency ? "dung_khan_cap_giong_noi" :
+      engine.inhibited ? "dang_bao_tri_hoac_kiem_thu" :
+      !engine.online ? "mat_phien_AI" : nullptr;
+#ifndef TEO_HOST_TEST
+  if (!lock) lock = TeoFull::MotionBlock();
+#endif
+  if (!lock) lock = engine.armed ? "da_mo_khoa" : "khoa_dieu_khien";
+  return std::string(b) + "\nKhóa hiện tại: " + lock +
+         "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
          " ms; " + last_run_stop;
 }
 } // namespace
@@ -226,8 +239,17 @@ void Session(bool open) {
   if (ready)
     Write();
 }
+void ResetEmergency() {
+  std::lock_guard<std::mutex> lock(mu);
+  if (!engine.emergency) return;
+  engine.emergency = false;
+  engine.armed = false;
+  engine.Stop(Now());
+  if (ready) Write();
+}
 void Stop() {
   std::lock_guard<std::mutex> lock(mu);
+  engine.armed = false;
   if (engine.Moving())
     stop_reason = "stop command/button/obstacle";
   engine.Stop(Now());
@@ -293,32 +315,40 @@ void Stt(const std::string &text) {
         (engine.listening || (engine.turn_end && now <= engine.turn_end));
     last_reject = engine.RejectReason(now);
     bool parsed = engine.Stt(text, now);
-    bool allowed = true;
+    const auto action = parsed ? engine.command.action : teo::Action::None;
+    const char *block = nullptr;
 #ifndef TEO_HOST_TEST
-    allowed = TeoFull::MotionAllowed();
+    block = TeoFull::MotionBlock();
 #endif
-    [[maybe_unused]] bool executed = false;
-    if (parsed && engine.grant && allowed)
-      executed = engine.Execute(engine.generation, now);
+    const bool stopping = action == teo::Action::Stop || action == teo::Action::Emergency ||
+                          action == teo::Action::Lock;
+    const bool allowed = stopping || action == teo::Action::Status ||
+        (ready && !block && !engine.emergency && !engine.fault && !engine.inhibited &&
+         (engine.armed || action == teo::Action::Unlock));
+    if (stopping)
+      stop_reason = action == teo::Action::Emergency ? "dung_khan_cap_giong_noi" : "voice stop";
+    const bool was_moving = engine.Moving();
+    const bool executed = stopping || (parsed && engine.grant &&
+        engine.Execute(engine.generation, now, allowed));
     if (!parsed && fresh)
       last_reject = "cau_lenh_chua_ho_tro";
-    if (parsed && !executed && engine.command.action != teo::Action::Stop)
-      last_reject = !allowed           ? "khoa_nut_nhac_cam_bien"
-                    : engine.fault     ? "loi_driver_PWM"
-                    : engine.inhibited ? "dang_kiem_thu"
-                                       : "lenh_bi_tu_choi";
-    if (executed && engine.Moving()) {
+    if (parsed && !executed)
+      last_reject = !ready || engine.fault ? "loi_driver_PWM" :
+                    engine.emergency ? "dung_khan_cap_giong_noi" :
+                    engine.inhibited ? "dang_bao_tri_hoac_kiem_thu" :
+                    block ? block :
+                    !engine.armed && action != teo::Action::Unlock ? "khoa_dieu_khien" :
+                    "lenh_bi_tu_choi";
+    if (executed && !was_moving && engine.Moving()) {
       motion_started = now;
       ESP_LOGI("TeoMotor", "Voice target=%d/%d duty%%, %d Hz, duration=%lld ms",
                engine.target_left, engine.target_right, pwm_hz,
-               static_cast<long long>(engine.deadline == INT64_MAX ? -1 : engine.deadline - now));
+               static_cast<long long>(engine.deadline == INT64_MAX ? -1 : engine.deadline - engine.dead_until));
     }
-    if (parsed && engine.command.action == teo::Action::Stop)
-      stop_reason = "voice stop";
-    if (executed || (parsed && engine.command.action == teo::Action::Stop))
-      last_reject = "";
-    if (!allowed)
-      engine.Stop(now);
+    if (executed) last_reject = "";
+    if (action == teo::Action::Unlock || action == teo::Action::Lock || action == teo::Action::Emergency)
+      ESP_LOGI("TeoMotor", "Lock action=%d accepted=%d armed=%d emergency=%d reason=%s",
+               int(action), executed, engine.armed, engine.emergency, last_reject);
     if (ready)
       Write();
     report_reject = last_reject[0] != 0;
@@ -358,7 +388,7 @@ void RegisterTools() {
   auto &m = McpServer::GetInstance();
   m.AddTool("self.motor.execute",
             "Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay "
-            "trái/phải, nhanh/chậm hơn, tốc độ 0–40%, thời gian tối đa 10 giây. "
+            "trái/phải, mở/khóa motor, dừng khẩn cấp, tốc độ 1/2/3 (40/75/100%), thời gian hoặc liên tục. Xác nhận mở khóa chỉ khi trạng thái là da_mo_khoa. "
             "Lệnh motor đã được xử lý trực tiếp từ STT mới; tool chỉ đọc xác "
             "nhận PWM thực, tránh quyền MCP bị hết hạn khi AI nói; không tự "
             "suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",

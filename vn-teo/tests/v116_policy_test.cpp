@@ -30,7 +30,7 @@ int main() {
   assert(teo::Parse("Lùi 5 giây").action == teo::Action::Backward);
   assert(teo::Parse("Quay trái liên tục").ms == -1);
   assert(teo::Parse("Quay trái liên tục?").action == teo::Action::None);
-  assert(teo::Parse("Dừng khẩn cấp").action == teo::Action::Stop);
+  assert(teo::Parse("Dừng khẩn cấp").action == teo::Action::Emergency);
   assert(teo::Parse("Chạy ở tốc độ 50%").speed == 50);
   teo::Engine extended;
   assert(!extended.StartDiagnostic(true, true, false, 50, 1000, 5000));
@@ -57,6 +57,9 @@ int main() {
   assert(!e.Fresh(500));
   e.RefreshVad(1510);
   assert(e.Fresh(1510));
+  assert(e.Stt("unlock motor", 1511));
+  assert(e.Execute(e.generation, 1511));
+  e.Vad(1512);
   assert(e.Stt("move forward", 1520));
   assert(e.Execute(e.generation, 1530));
   e.RefreshVad(1550);

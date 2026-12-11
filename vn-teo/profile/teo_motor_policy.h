@@ -17,11 +17,11 @@ enum class Action {
   Faster,
   Slower,
   Speed,
-  Status
+  Status, Unlock, Lock, Emergency
 };
 struct Command {
   Action action = Action::None;
-  int ms = 200;
+  int64_t ms = -1;
   int speed = 25;
 };
 // Deliberately closed grammar: unknown, questions, negations and quotations
@@ -79,31 +79,52 @@ inline Command Parse(std::string s) {
       break;
     }
   Command c;
-  const std::pair<const char*, int> durations[] = {
-      {" 10 giây", 10000}, {" 10 giay", 10000}, {" 5 giây", 5000},
-      {" 5 giay", 5000}, {" năm giây", 5000}, {" hai giây", 2000},
-      {" 2 giây", 2000}, {" một giây", 1000}, {" 1 giây", 1000},
-      {" ba giây", 3000}, {" 3 giây", 3000},
+  bool has_time = false;
+  const std::pair<const char*, int> words[] = {
+      {" một giây", 1000}, {" hai giây", 2000}, {" ba giây", 3000},
+      {" bốn giây", 4000}, {" năm giây", 5000}, {" mười giây", 10000},
   };
-  for (const auto &duration : durations) {
-    const std::string suffix = duration.first;
-    if (s.size() > suffix.size() &&
-        s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0) {
-      c.ms = duration.second;
+  for (const auto &word : words) {
+    const std::string suffix = word.first;
+    if (s.size() > suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      c.ms = word.second;
+      s.resize(s.size() - suffix.size());
+      has_time = true;
+      break;
+    }
+  }
+  for (const std::string suffix : {" giây", " giay", " second", " seconds"}) {
+    if (has_time || s.size() <= suffix.size() ||
+        s.compare(s.size() - suffix.size(), suffix.size(), suffix) != 0)
+      continue;
+    const auto end = s.size() - suffix.size();
+    const auto begin = s.rfind(' ', end - 1);
+    if (begin == std::string::npos || begin + 1 == end)
+      return {};
+    int64_t seconds = 0;
+    for (auto i = begin + 1; i < end; ++i) {
+      if (s[i] < '0' || s[i] > '9' || seconds > (INT64_MAX / 1000 - (s[i] - '0')) / 10)
+        return {};
+      seconds = seconds * 10 + (s[i] - '0');
+    }
+    if (!seconds) return {};
+    c.ms = seconds * 1000;
+    s.resize(begin);
+    if (s.size() > 4 && s.compare(s.size() - 4, 4, " for") == 0)
+      s.resize(s.size() - 4);
+    has_time = true;
+  }
+  bool continuous = false;
+  for (const std::string suffix : {" liên tục", " lien tuc", " continuously"}) {
+    if (s.size() > suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      if (has_time) return {};
+      continuous = true;
       s.resize(s.size() - suffix.size());
       break;
     }
   }
   if (s == "tien" || s == "tien len") s = "tiến";
   if (s == "lui" || s == "lui lai") s = "lùi";
-  if (s == "quay trái liên tục" || s == "quay trai lien tuc")
-    return {Action::Left, -1};
-  if (s == "quay phải liên tục" || s == "quay phai lien tuc")
-    return {Action::Right, -1};
-  if (s == "tăng tốc 10%" || s == "tang toc 10%")
-    return {Action::Faster, 200, 10};
-  if (s == "giảm tốc 10%" || s == "giam toc 10%")
-    return {Action::Slower, 200, 10};
   if (s == "thử motor trái" || s == "kiểm tra motor trái")
     c.action = Action::TestLeft;
   else if (s == "thử motor phải" || s == "kiểm tra motor phải")
@@ -117,24 +138,38 @@ inline Command Parse(std::string s) {
            s == "go backward")
     c.action = Action::Backward;
   else if (s == "quay sang trái" || s == "quay trái" || s == "rẽ trái" ||
-           s == "turn left")
+           s == "turn left" || s == "quay trai")
     c.action = Action::Left;
   else if (s == "quay sang phải" || s == "quay phải" || s == "rẽ phải" ||
-           s == "turn right")
+           s == "turn right" || s == "quay phai")
     c.action = Action::Right;
   else if (s == "dừng" || s == "dừng ngay" || s == "dừng lại" || s == "stop" ||
-           s == "stop now" || s == "dừng khẩn cấp" || s == "dung khan cap")
+           s == "stop now" || s == "dung" || s == "dung lai")
     c.action = Action::Stop;
+  else if (s == "dừng khẩn cấp" || s == "dung khan cap" || s == "emergency stop")
+    c.action = Action::Emergency;
+  else if (s == "mở khóa motor" || s == "mở khóa động cơ" || s == "unlock motor" ||
+           s == "mo khoa motor" || s == "mo khoa dong co")
+    c.action = Action::Unlock;
+  else if (s == "khóa motor" || s == "khóa động cơ" || s == "lock motor" ||
+           s == "khoa motor" || s == "khoa dong co")
+    c.action = Action::Lock;
   else if (s == "đi nhanh hơn" || s == "nhanh hơn" || s == "tăng tốc" ||
            s == "speed up" || s == "chạy nhanh hơn" || s == "chay nhanh hon")
     c.action = Action::Faster;
   else if (s == "đi chậm hơn" || s == "chậm hơn" || s == "giảm tốc" ||
-           s == "chạy chậm" || s == "slow down" || s == "chạy chậm hơn" || s == "chay cham hon")
+           s == "chậm lại" || s == "cham lai" || s == "chạy chậm" || s == "slow down" || s == "chạy chậm hơn" || s == "chay cham hon")
     c.action = Action::Slower;
   else if (s == "kiểm tra trạng thái motor" || s == "trạng thái motor")
     c.action = Action::Status;
+  else if (s == "tốc độ 1" || s == "toc do 1" || s == "speed 1")
+    c = {Action::Speed, -1, 40};
+  else if (s == "tốc độ 2" || s == "toc do 2" || s == "speed 2")
+    c = {Action::Speed, -1, 75};
+  else if (s == "tốc độ 3" || s == "toc do 3" || s == "speed 3")
+    c = {Action::Speed, -1, 100};
   else
-    for (int n = 0; n <= 100; n++)
+    for (int n = 1; n <= 100; n++)
       if (s == "đặt tốc độ " + std::to_string(n) + " phần trăm" ||
           s == "tốc độ " + std::to_string(n) + "%" ||
           s == "đặt tốc độ " + std::to_string(n) + "%" ||
@@ -144,12 +179,19 @@ inline Command Parse(std::string s) {
         c.speed = n;
         break;
       }
+  if ((has_time || continuous) && c.action != Action::Forward && c.action != Action::Backward &&
+      c.action != Action::Left && c.action != Action::Right)
+    return {};
+  if (!has_time && (s.find("một chút") != std::string::npos || s.rfind("nhích", 0) == 0))
+    c.ms = 200;
   return c;
 }
 struct Engine {
   bool inhibited = false, online = false, listening = false, fault = false,
        grant = false, vad = false, seen = false;
-  int speed = 25, left = 0, right = 0, target_left = 0, target_right = 0;
+  bool armed = false, emergency = false;
+  int direction_left = 0, direction_right = 0;
+  int speed = 40, left = 0, right = 0, target_left = 0, target_right = 0;
   int trim_left = 100, trim_right = 100;
   bool invert_left = false, invert_right = false;
   int last_left = 0, last_right = 0;
@@ -183,6 +225,7 @@ struct Engine {
   }
   void Session(bool open, int64_t now) {
     Stop(now);
+    armed = false;
     online = open;
     listening = false;
   }
@@ -241,39 +284,55 @@ struct Engine {
     ++generation;
   }
   bool Stt(const std::string &text, int64_t now) {
+    auto parsed = Parse(text);
+    if (parsed.action == Action::Emergency || parsed.action == Action::Stop ||
+        parsed.action == Action::Lock) {
+      if (parsed.action != Action::Stop) armed = false;
+      if (parsed.action == Action::Emergency) emergency = true;
+      Stop(now);
+      command = parsed;
+      return true;
+    }
     if (!Fresh(now))
       return false;
     seen = true;
     InvalidateGrant();
-    command = Parse(text);
-    if (command.action == Action::Stop) {
-      Stop(now);
-      return true;
-    }
+    command = parsed;
     if (command.action == Action::None)
       return false;
     grant = true;
     grant_until = now + 5000;
     return true;
   }
-  bool Execute(uint64_t ticket, int64_t now) {
-    if (ticket != generation || !grant || !online || fault || inhibited ||
-        now > grant_until)
+  void Targets() {
+    const int duty = active_action == Action::TestLeft || active_action == Action::TestRight
+                         ? std::min(speed, 20) : speed;
+    target_left = direction_left * duty * trim_left / 100;
+    target_right = direction_right * duty * trim_right / 100;
+  }
+  bool Execute(uint64_t ticket, int64_t now, bool safe = true) {
+    if (ticket != generation || !grant || !online || now > grant_until)
       return false;
-    grant = false;
-    ++generation;
+    InvalidateGrant();
     auto c = command;
-    if (c.action == Action::Faster || c.action == Action::Slower ||
-        c.action == Action::Speed) {
-      // Changes the next movement's speed. Never extends an active deadline.
-      speed = std::clamp(c.action == Action::Speed
-                             ? c.speed
-                             : speed + (c.action == Action::Faster ? 1 : -1) * (c.speed == 10 ? 10 : 5),
-                         0, 40);
-      return true;
-    }
     if (c.action == Action::Status)
       return true;
+    if (fault || inhibited || emergency || !safe)
+      return false;
+    if (c.action == Action::Unlock) {
+      if (Moving()) return false;
+      armed = true;
+      return true;
+    }
+    if (!armed)
+      return false;
+    if (c.action == Action::Faster || c.action == Action::Slower || c.action == Action::Speed) {
+      speed = c.action == Action::Speed ? c.speed :
+          c.action == Action::Faster ? (speed < 40 ? 40 : speed < 75 ? 75 : 100) :
+                                       (speed > 75 ? 75 : 40);
+      if (Moving() && !diagnostic) Targets();
+      return true;
+    }
     if (Moving())
       return false; // No queue, replacement or duration accumulation.
     int l = 0, r = 0;
@@ -310,13 +369,13 @@ struct Engine {
     bool reverse =
         (last_left && l != last_left) || (last_right && r != last_right);
     dead_until = reverse ? std::max(now, stopped_at + 150) : now;
-    int capped = (c.action == Action::TestLeft || c.action == Action::TestRight)
-                     ? std::min(speed, 20)
-                     : speed;
-    target_left = l * std::clamp(capped * trim_left / 100, 0, 40);
-    target_right = r * std::clamp(capped * trim_right / 100, 0, 40);
-    deadline = c.ms == -1 ? INT64_MAX : now + std::clamp(c.ms, 1, 10000);
+    if (c.ms >= 0 && c.ms >= INT64_MAX - dead_until)
+      return false;
+    direction_left = l;
+    direction_right = r;
     active_action = c.action;
+    Targets();
+    deadline = c.ms == -1 ? INT64_MAX : dead_until + c.ms;
     return true;
   }
   bool StartDiagnostic(bool left_motor, int duty, int64_t now) {
@@ -324,7 +383,7 @@ struct Engine {
   }
   bool StartDiagnostic(bool left_motor, bool right_motor, bool reverse,
                        int duty, int64_t now, int duration_ms = 500) {
-    if (Moving() || inhibited || fault ||
+    if (Moving() || inhibited || fault || emergency ||
         (!left_motor && !right_motor) || duty < 1 || duty > 40 || duration_ms < 1 || duration_ms > 10000)
       return false;
     Invalidate();
@@ -338,7 +397,8 @@ struct Engine {
     return true;
   }
   void Tick(int64_t now) {
-    if (inhibited || (!online && !diagnostic) || fault || (deadline && now >= deadline)) {
+    if (!Moving()) return;
+    if (inhibited || (!online && !diagnostic) || fault || emergency || now >= deadline) {
       Stop(now);
       return;
     }

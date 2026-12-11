@@ -9,6 +9,7 @@ void EndMaintenance(int owner);
 void RegisterTools();
 void Session(bool open);
 void Stop();
+void ResetEmergency();
 bool StartSerialDiagnostic(bool left_motor, int duty, int hz = 500);
 bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse, int duty, int hz, int duration_ms = 500);
 void Listen(bool enabled);

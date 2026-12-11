@@ -20,6 +20,11 @@ audio = (main / 'audio/audio_service.cc').read_text()
 media = audio[audio.index('void AudioService::PushMediaPcm('):audio.index('void AudioService::ClearMediaPcm(')]
 assert 'teo_media_resampler_.Convert' in media and 'GetOutputSamples' not in media
 assert 'AFE downstream queue full' in audio
+full = (board / 'teo_full.cc').read_text()
+assert 'strcmp(line, "HELP")' in full
+assert 'strcmp(line, "TEO_MOTOR_STATUS")' in full
+assert 'sscanf(line, "TEO_MOTOR_TEST' in full
+assert 'strcmp(line, "TEO_MOTOR_STOP")' in full
 for marker in ('Ota::Activate()', 'HasActivation', 'mqtt', 'websocket'):
     assert marker.lower() in ((main / 'ota.cc').read_text() + (main / 'ota.h').read_text()).lower(), marker
 with tempfile.TemporaryDirectory() as temp:

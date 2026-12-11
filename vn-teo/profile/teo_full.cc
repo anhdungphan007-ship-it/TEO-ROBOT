@@ -288,6 +288,13 @@ void Console(void *) {
         ESP_LOGI("TeoSystem", "%s", TeoFull::Status().c_str());
       continue;
     }
+    if (!strcmp(line, "HELP") || !strcmp(line, "TEO_HELP")) {
+      puts("HELP | TEO_HELP | TEO_MOTOR_STATUS | TEO_MOTOR_STOP");
+      puts("TEO_MOTOR_TEST L/R/B 1..40 [500/1000/5000/15000 [F/R [1..10000ms]]]");
+      puts("TEO_SYSTEM_STATUS | TEO_RAM_STATUS | TEO_TASK_STATUS | TEO_AUDIO_STATUS | TEO_MEDIA_STATUS");
+      puts("TEO_MIC_TEST | TEO_DAC_TEST 440/1000");
+      continue;
+    }
     if (!strcmp(line, "TEO_TASK_STATUS")) { LogTasks(); continue; }
     if (!strcmp(line, "TEO_AUDIO_STATUS")) {
       ESP_LOGI("TeoAudio", "%s", TeoAudio::Status().c_str());
@@ -378,6 +385,7 @@ void Hardware(void *) {
     int event = key.Tick(down, now);
     if (event == 1) {
       halted = false;
+      TeoMotor::ResetEmergency();
       paused = true;
       if (exclusive_media)
         TeoFull::Request("stop_listen");
@@ -409,8 +417,6 @@ void Hardware(void *) {
         gpio_set_level(GPIO_NUM_39, 0);
         trigger = now;
       }
-      if (guard && !TeoFull::MotionAllowed())
-        TeoMotor::Stop();
       if (!scan) {
         scan_step = 0;
         turn = 0;
@@ -507,11 +513,19 @@ bool PauseConversation() {
 bool MediaReady() {
   return media && !paused && !speaking && !halted;
 }
-bool MotionAllowed() {
-  return !button_down && !halted && !MediaActive() &&
-         (!guard || (!scan && angle == 90 && measured > servo_at + 200)) &&
-         teo_full::SafeRange(distance, Now() - measured, guard);
+const char *MotionBlock() {
+  if (button_down) return "nut_vat_ly_dang_nhan";
+  if (halted) return "dung_khan_cap_vat_ly";
+  if (MediaActive()) return "dang_phat_nhac";
+  if (!guard) return nullptr;
+  if (!sensor || scan || angle != 90 || measured <= servo_at + 200 ||
+      distance < 0 || Now() - measured > 350)
+    return "cam_bien_chua_san_sang";
+  if (!teo_full::SafeRange(distance, Now() - measured, true))
+    return "vat_can_hoac_khoang_cach_khong_hop_le";
+  return nullptr;
 }
+bool MotionAllowed() { return MotionBlock() == nullptr; }
 void StateChanged(int state) {
   TeoFace::State(state == kDeviceStateListening    ? TeoFace::Listening
                  : state == kDeviceStateSpeaking   ? TeoFace::Speaking
