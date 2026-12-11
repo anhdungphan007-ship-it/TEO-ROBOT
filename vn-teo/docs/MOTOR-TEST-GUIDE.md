@@ -26,6 +26,6 @@ Mỗi lệnh kết thúc bằng Enter. Gõ `HELP` để thấy danh sách trong 
 | `TEO_SERVO_REVERSE 1`, `TEO_SERVO_REVERSE 0` | Đổi chiều quét logic |
 | `TEO_RANGE_TEST`, `TEO_BUTTON_STATUS`, `TEO_TFT_TEST` | Đọc HC-SR04, nút GPIO38, hiển thị mẫu |
 | `TEO_MIC_TEST`, `TEO_DAC_TEST 440`, `TEO_DAC_TEST 1000` | Ghi thử mic, phát âm thử DAC |
-| `TEO_SYSTEM_STATUS`, `TEO_RAM_STATUS`, `TEO_TASK_STATUS`, `TEO_AUDIO_STATUS`, `TEO_MEDIA_STATUS` | Chẩn đoán hệ thống |
+| `TEO_MEMORY`, `TEO_SYSTEM_STATUS`, `TEO_RAM_STATUS`, `TEO_TASK_STATUS`, `TEO_AUDIO_STATUS`, `TEO_MEDIA_STATUS` | Chẩn đoán hệ thống |
 
 Giọng nói thử lần lượt “Mở khóa motor”, “Tốc độ 1”, “Tiến 5 giây”, “Dừng lại”. Mất kết nối, dừng khẩn cấp hoặc lệnh khóa sẽ yêu cầu mở khóa lại. Kiểm tra bánh thật và log PWM riêng.

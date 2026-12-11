@@ -23,6 +23,11 @@ audio = (main / 'audio/audio_service.cc').read_text()
 media = audio[audio.index('void AudioService::PushMediaPcm('):audio.index('void AudioService::ClearMediaPcm(')]
 assert 'teo_media_resampler_.Convert' in media and 'GetOutputSamples' not in media
 assert 'AFE downstream queue full' in audio
+assert 'task->media_pcm.reset' in audio and 'MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT' in audio
+assert 'OutputMediaPcm(task->media_pcm.get()' in audio
+assert 'TEO_MEMORY' in (board / 'teo_full.cc').read_text()
+assert 'teo_epoch_' in (main / 'audio/processors/afe_audio_processor.cc').read_text()
+assert 'Thiếu PSRAM cho decoder MP3' in (main / 'features/music/esp32_music.cc').read_text()
 for marker in ('Ota::Activate()', 'HasActivation', 'mqtt', 'websocket'):
     assert marker.lower() in ((main / 'ota.cc').read_text() + (main / 'ota.h').read_text()).lower(), marker
 with tempfile.TemporaryDirectory() as temp:

@@ -84,15 +84,28 @@ url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases?
 req = urllib.request.Request(url, headers={'Authorization': 'Bearer '+os.environ['GH_TOKEN']})
 with urllib.request.urlopen(req, timeout=30) as response:
     releases = json.load(response)
-baseline = next(r for r in releases if r['tag_name'] == 'teo-xiaozhi-vn-v1.2.0')
-assert baseline['target_commitish'] == '45f00b5d58e8f8a5f9f25a1a037e5d649315df26'
+baseline = next(r for r in releases if r['tag_name'] == 'teo-xiaozhi-vn-v1.2.0-lightweight')
+assert baseline['target_commitish'] == '017c8364bf72825f0f10d953d801cb87d447df99'
 baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-1.2.0-app.bin')
-report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500, baseline_commit='45f00b5d58e8f8a5f9f25a1a037e5d649315df26',
+report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500, baseline_commit='017c8364bf72825f0f10d953d801cb87d447df99',
               ota_client_implemented=False, usb_only=True,
               linked_ota_checks_passed=True, app_bytes=len(app),
               baseline_app_bytes=baseline_bytes,
               flash_delta_bytes=len(app)-baseline_bytes,
               elf_sha256=hashlib.sha256(elf.read_bytes()).hexdigest())
+readelf = nm.with_name('xtensa-esp32s3-elf-readelf')
+sections = subprocess.check_output([str(readelf), '-SW', str(elf)], text=True)
+def dram_bytes(name):
+    m = re.search(r'^\s*\[\s*\d+\]\s+' + re.escape(name) +
+                  r'\s+\S+\s+[a-f0-9]+\s+[a-f0-9]+\s+([a-f0-9]+)',
+                  sections, re.MULTILINE | re.IGNORECASE)
+    assert m, name
+    return int(m.group(1), 16)
+old_dram = 0x8ac4 + 0x79e0 # exact v1.2.0 Lightweight release ELF
+new_dram = dram_bytes('.dram0.data') + dram_bytes('.dram0.bss')
+report.update(baseline_static_dram_bytes=old_dram, static_dram_bytes=new_dram,
+              static_dram_delta_bytes=new_dram-old_dram,
+              nominal_mp3_pcm_buffer_moved_bytes=2304*2)
 (out / 'BUILD-REPORT.json').write_text(json.dumps(report, indent=2))
 with zipfile.ZipFile(out / f'teo-xiaozhi-vn-{version}-debug-elf.zip', 'w', zipfile.ZIP_DEFLATED) as z:
     z.write(elf, elf.name)

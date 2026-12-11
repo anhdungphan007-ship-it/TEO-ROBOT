@@ -25,6 +25,11 @@
 #include <esp_log.h>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
+#include <esp_flash.h>
+#include <esp_image_format.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
+#include <nvs.h>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -285,6 +290,59 @@ void LogTasks() {
            unsigned(uxTaskGetNumberOfTasks()), unsigned(uxTaskGetStackHighWaterMark(nullptr)));
 #endif
 }
+void Usage(const char *label, size_t total, size_t used, const char *unit) {
+  used = std::min(used, total);
+  const auto percent = total ? unsigned(1000ULL * used / total) : 0U;
+  ESP_LOGI("TeoMemory", "%s total=%u used=%u free=%u %s used=%u.%u%%",
+           label, unsigned(total), unsigned(used), unsigned(total - used), unit,
+           percent / 10U, percent % 10U);
+}
+void LogMemory() {
+  for (auto caps : {MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT,
+                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT}) {
+    multi_heap_info_t info = {};
+    heap_caps_get_info(&info, caps);
+    Usage(caps & MALLOC_CAP_SPIRAM ? "PSRAM heap" : "SRAM internal heap",
+          info.total_allocated_bytes + info.total_free_bytes, info.total_allocated_bytes, "bytes");
+    ESP_LOGI("TeoMemory", "largest=%u low_water=%u free_blocks=%u allocated_blocks=%u",
+             unsigned(info.largest_free_block), unsigned(info.minimum_free_bytes),
+             unsigned(info.free_blocks), unsigned(info.allocated_blocks));
+  }
+  LogRam();
+  const auto running = esp_ota_get_running_partition();
+  uint32_t flash = 0;
+  uint32_t table_end = 0;
+  auto it = esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, nullptr);
+  while (it) {
+    auto part = esp_partition_get(it);
+    table_end = std::max(table_end, part->address + part->size);
+    ESP_LOGI("TeoMemory", "%s offset=0x%lx size=%lu%s", part->label,
+             static_cast<unsigned long>(part->address), static_cast<unsigned long>(part->size),
+             running && running->address == part->address ? " active" : "");
+    if (part->type == ESP_PARTITION_TYPE_APP && TeoMotor::Idle() && !TeoFull::MediaActive()) {
+      esp_partition_pos_t pos = {};
+      pos.offset = part->address;
+      pos.size = part->size;
+      esp_image_metadata_t image = {};
+      if (esp_image_get_metadata(&pos, &image) == ESP_OK && image.image_len <= part->size)
+        Usage(part->label, part->size, image.image_len, "image bytes");
+      else
+        ESP_LOGI("TeoMemory", "%s không đọc được metadata ảnh; occupancy=unknown", part->label);
+    }
+    it = esp_partition_next(it);
+  }
+  esp_partition_iterator_release(it);
+  if (esp_flash_get_size(nullptr, &flash) == ESP_OK)
+    Usage("Flash footprint reserved through partition end", flash, table_end, "bytes");
+  for (const char *label : {"nvs", "robot_data"}) {
+    nvs_stats_t stats = {};
+    if (nvs_get_stats(label, &stats) == ESP_OK)
+      Usage(label, stats.total_entries, stats.used_entries, "NVS entries");
+    else
+      ESP_LOGI("TeoMemory", "%s chưa có thống kê NVS khả dụng", label);
+  }
+  LogTasks();
+}
 void Console(void *) {
   char line[512];
   for (;;) {
@@ -294,6 +352,7 @@ void Console(void *) {
       continue;
     }
     line[strcspn(line, "\r\n")] = 0;
+    if (!strcmp(line, "TEO_MEMORY")) { LogMemory(); continue; }
     if (!strcmp(line, "TEO_RAM_STATUS") || !strcmp(line, "TEO_SYSTEM_STATUS")) {
       LogRam();
       if (!strcmp(line, "TEO_SYSTEM_STATUS"))
@@ -301,7 +360,7 @@ void Console(void *) {
       continue;
     }
     if (!strcmp(line, "HELP") || !strcmp(line, "TEO_HELP")) {
-      puts("HELP | TEO_HELP | TEO_SYSTEM_STATUS | TEO_RAM_STATUS | TEO_TASK_STATUS");
+      puts("HELP | TEO_HELP | TEO_MEMORY | TEO_SYSTEM_STATUS | TEO_RAM_STATUS | TEO_TASK_STATUS");
       puts("TEO_AUDIO_STATUS | TEO_MIC_TEST | TEO_DAC_TEST 440/1000 | TEO_MEDIA_STATUS");
       puts("TEO_MOTOR_STATUS | TEO_MOTOR_STOP | TEO_MOTOR_TEST L/R/B duty [Hz [F/R [ms]]]");
       puts("TEO_SERVO_TEST 30..150 | TEO_SERVO_REVERSE 0/1 | TEO_RANGE_TEST | TEO_TFT_TEST | TEO_BUTTON_STATUS");
