@@ -11,7 +11,8 @@ for path in (main / 'teo_ota_public.pem', board / 'teo_ota.cc', board / 'teo_ota
     path.unlink()
 
 for path in (main / 'application.cc', main / 'display/lcd_display.cc',
-             main / 'mcp_server.cc', board / 'compact_wifi_board_lcd.cc'):
+             main / 'mcp_server.cc', main / 'audio/audio_service.cc',
+             main / 'audio/codecs/no_audio_codec.cc', board / 'compact_wifi_board_lcd.cc'):
     content = path.read_text()
     content = re.sub(r'^#include "[^"\n]*teo_ota\.h"\n', '', content, flags=re.M)
     content = re.sub(r'^ *TeoOta::(?:Init|RegisterTools)\(\);\n', '', content, flags=re.M)
@@ -59,3 +60,13 @@ app_header.write_text(re.sub(r'^.*bool UpgradeFirmware\(.*\n', '', app_header.re
 strip_between(main / 'mcp_server.cc', '    // Firmware upgrade\n', '    // Display control\n')
 strip_between(ota, 'bool Ota::StartUpgradeFromUrl(', 'std::vector<int> Ota::ParseVersion')
 header.write_text(re.sub(r'^.*bool StartUpgradeFromUrl\(.*\n', '', header.read_text(), flags=re.M))
+
+# The native LAN upload server is a second, independent network writer.
+strip_between(app, '    // Start the OTA server', '    // Initialize the protocol')
+app.write_text(app.read_text().replace('#include "ota_server.h"\n', ''))
+cmake.write_text(cmake.read_text().replace('            "ota_server.cc"\n', ''))
+for path in (main / 'ota_server.cc', main / 'ota_server.h'):
+    path.unlink()
+for path in main.rglob('*'):
+    if path.suffix in ('.cc', '.h'):
+        assert 'teo_ota.h"' not in path.read_text(), path

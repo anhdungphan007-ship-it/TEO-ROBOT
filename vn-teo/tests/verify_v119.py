@@ -11,6 +11,9 @@ main = vn / 'main'
 board = main / 'boards/bread-compact-wifi-lcd'
 assert not (board / 'teo_ota.cc').exists()
 assert not (main / 'teo_ota_public.pem').exists()
+assert not (main / 'ota_server.cc').exists()
+assert 'ota_server' not in (main / 'application.cc').read_text()
+assert 'ota_server.cc' not in (main / 'CMakeLists.txt').read_text()
 assert 'self.upgrade_firmware' not in (main / 'mcp_server.cc').read_text()
 assert 'esp_ota_write' not in (main / 'ota.cc').read_text()
 for marker in ('Ota::Activate()', 'HasActivation', 'mqtt', 'websocket'):

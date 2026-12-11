@@ -115,7 +115,7 @@ void Control(void *) {
       if (a == "music" || a == "next" || a == "radio" || a == "url" ||
           a == "mp3_url") {
         if (halted) {
-          ESP_LOGW("TeoFull", "Media rejected during emergency stop/OTA");
+          ESP_LOGW("TeoFull", "Media rejected during emergency stop");
           continue;
         }
         auto available = [] {

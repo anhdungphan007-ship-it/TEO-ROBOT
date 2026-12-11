@@ -67,7 +67,7 @@ nm = next(Path(p) / 'xtensa-esp32s3-elf-nm' for p in os.environ['PATH'].split(os
           if (Path(p) / 'xtensa-esp32s3-elf-nm').is_file())
 symbols = subprocess.check_output([str(nm), '-C', str(elf)], text=True)
 for forbidden in ('TeoOta::', 'esp_ota_begin', 'esp_ota_write', 'esp_ota_set_boot_partition',
-                  'Ota::StartUpgrade', 'Application::UpgradeFirmware', '_binary_teo_ota_public_pem'):
+                  'Ota::StartUpgrade', 'Application::UpgradeFirmware', 'OtaServer::', '_binary_teo_ota_public_pem'):
     assert forbidden not in symbols, forbidden
 for forbidden in (b'teo_signed_ota', b'self.ota.', b'self.upgrade_firmware',
                   b'/releases/latest/download/manifest.json'):
