@@ -1,9 +1,13 @@
 """Remove legacy radio from the generated fixed TEO board."""
 from pathlib import Path
 import re
+import shutil
 import sys
 
 main = Path(sys.argv[1]) / 'main'
+board = main / 'boards/bread-compact-wifi-lcd'
+profile = Path(__file__).resolve().parents[1] / 'profile'
+shutil.copyfile(profile / 'teo_avoid.h', board / 'teo_avoid.h')
 
 def edit(name, pattern, replacement=''):
     p = main / name
