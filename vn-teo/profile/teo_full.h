@@ -9,6 +9,6 @@ bool PauseConversation();
 void Request(const std::string& action,const std::string& value="");
 void MediaFailure(const char* message) noexcept;
 void DacWritten(size_t n);size_t DacCount();void MediaWritten(size_t n);
-void PauseMedia(bool pause);bool MotionAllowed();std::string Status();
+void PauseMedia(bool pause);bool MotionAllowed();bool ArmVoiceMotor();std::string Status();
 std::string FindMusic(const std::string& query,const std::string& artist);
 }

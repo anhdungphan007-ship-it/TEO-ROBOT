@@ -129,7 +129,7 @@ std::string StatusLocked() {
       (last_reject[0] ? last_reject : state), engine.left, engine.right,
       static_cast<long long>(engine.deadline == INT64_MAX ? -1 : std::max<int64_t>(0, engine.deadline - Now())),
       engine.speed);
-  return std::string(b) + (engine.auto_enabled ? "\nAUTO_AVOID" : "\nMANUAL") + "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
+  return std::string(b) + (engine.auto_enabled ? "\nAUTO_AVOID" : "\nMANUAL") + (engine.voice_armed ? "\nMotor giọng nói đã mở khóa" : "\nMotor giọng nói đang khóa") + "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
          " ms; " + last_run_stop;
 }
 } // namespace
@@ -293,6 +293,7 @@ void Stop() {
   std::lock_guard<std::mutex> lock(mu);
   if (engine.Moving())
     stop_reason = "stop command/button/obstacle";
+  engine.voice_armed = false;
   engine.Stop(Now());
   if (ready)
     Write();
@@ -356,19 +357,36 @@ void Stt(const std::string &text) {
         (engine.listening || (engine.turn_end && now <= engine.turn_end));
     last_reject = engine.RejectReason(now);
     bool parsed = engine.Stt(text, now);
-    bool allowed = true;
+    const auto action = parsed ? engine.command.action : teo::Action::None;
+    const bool moves = action == teo::Action::Forward || action == teo::Action::Backward ||
+        action == teo::Action::Left || action == teo::Action::Right ||
+        action == teo::Action::AutoGo || action == teo::Action::TestLeft ||
+        action == teo::Action::TestRight;
+    bool allowed = !moves || engine.voice_armed;
 #ifndef TEO_HOST_TEST
-    allowed = engine.command.action == teo::Action::AutoDisable ||
-              engine.command.action == teo::Action::AutoEnable ||
-              TeoFull::MotionAllowed();
+    allowed = allowed && (!moves || TeoFull::MotionAllowed());
 #endif
     [[maybe_unused]] bool executed = false;
-    if (parsed && engine.grant && allowed)
+    if (action == teo::Action::Disarm) {
+      engine.voice_armed = false;
+      engine.Stop(now);
+      executed = true;
+    } else if (action == teo::Action::Arm) {
+      bool safe = engine.online && !engine.fault && !engine.inhibited && !engine.Moving();
+#ifndef TEO_HOST_TEST
+      safe = safe && TeoFull::ArmVoiceMotor();
+#endif
+      engine.voice_armed = safe;
+      engine.InvalidateGrant();
+      executed = safe;
+      allowed = safe;
+    } else if (parsed && engine.grant && allowed) {
       executed = engine.Execute(engine.generation, now);
+    }
     if (!parsed && fresh)
       last_reject = "cau_lenh_chua_ho_tro";
     if (parsed && !executed && engine.command.action != teo::Action::Stop)
-      last_reject = !allowed           ? "khoa_nut_nhac_cam_bien"
+      last_reject = !allowed           ? (moves && !engine.voice_armed ? "noi_mo_khoa_motor" : "khoa_nut_nhac_cam_bien")
                     : engine.fault     ? "loi_driver_PWM"
                     : engine.inhibited ? "dang_kiem_thu"
                                        : "lenh_bi_tu_choi";
@@ -382,8 +400,6 @@ void Stt(const std::string &text) {
       stop_reason = "voice stop";
     if (executed || (parsed && engine.command.action == teo::Action::Stop))
       last_reject = "";
-    if (!allowed && !engine.auto_suspended)
-      engine.Stop(now);
     if (ready)
       Write();
     report_reject = last_reject[0] != 0;
@@ -423,7 +439,7 @@ void RegisterTools() {
   auto &m = McpServer::GetInstance();
   m.AddTool("self.motor.execute",
             "Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay "
-            "trái/phải, nhanh/chậm hơn, tốc độ 1/2/3 (40/75/100%), thời gian tối đa 10 giây. "
+            "trái/phải, mở khóa motor, khóa motor, nhanh/chậm hơn, tốc độ 1/2/3 (40/75/100%), thời gian tối đa 10 giây. "
             "Lệnh motor đã được xử lý trực tiếp từ STT mới; tool chỉ đọc xác "
             "nhận PWM thực, tránh quyền MCP bị hết hạn khi AI nói; không tự "
             "suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",

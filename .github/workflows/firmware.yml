@@ -1,4 +1,4 @@
-name: TEO Xiaozhi VN v1.2.0 verification
+name: TEO Xiaozhi VN v1.2.1 verification
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
       publish:
-        description: Publish v1.2.0 USB-only prerelease
+        description: Publish v1.2.1 USB-only prerelease
         type: boolean
         default: true
 permissions:
@@ -61,6 +61,8 @@ jobs:
         with:
           node-version: '20'
       - name: Apply fixed GPIO and Vietnamese font profile
+        env:
+          TEO_SOUNDCLOUD_RESOLVER: ${{ vars.TEO_SOUNDCLOUD_RESOLVER }}
         shell: bash
         run: |
           . "$IDF_PATH/export.sh"

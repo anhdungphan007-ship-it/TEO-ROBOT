@@ -1,5 +1,10 @@
-# TÈO Xiaozhi VN v1.2.0 – Lightweight SoundCloud, Motor & Auto Avoidance
+# TÈO Xiaozhi VN v1.2.1 Testing
 
-USB-only prerelease. No radio player, radio MCP, HLS reader or radio AAC dependency. Existing direct HTTPS MP3 and Internet Archive paths remain. SoundCloud API playback remains unavailable until a registered application and a server-side OAuth integration are provided. No unofficial stream extraction is used.
+Kế thừa v1.2.0 Lightweight tại 017c8364. Bản Testing nạp APP qua USB. Giữ xác thực và cấu hình máy chủ Xiaozhi, Wi-Fi, NVS, bootloader và bảng phân vùng. Radio và cập nhật firmware từ xa vẫn được loại khỏi bản build. Stable cần xác nhận trên robot.
 
-Three motor levels 40/75/100% at 500 Hz, default 40%. High-duty Serial tests have a five-second limit. MANUAL stops for front obstacles. AUTO_AVOID is opt-in and requires a separate move action. Compare three samples per side, turn at level 1, then validate the front before resuming. Hardware calibration and electrical validation pending.
+- Giọng nói có lệnh “Mở khóa motor” và “Khóa motor”. Mở khóa chỉ cấp quyền cho một lệnh chuyển động sau đó. Nút, chống đảo chiều, dữ liệu vật cản, mất kết nối và lỗi PWM giữ quyền chặn. Ba cấp 40/75/100% tại 500 Hz.
+- Servo báo kết quả LEDC thực. Echo trong khoảng servo ổn định bị loại. Có Serial HELP, test servo, khoảng cách, TFT, nút và các test cũ.
+- AFE không chờ khóa hàng đợi encoder, loại khung còn sót sau Stop và gửi PCM im lặng cho khung VAD xác nhận không có lời nói. Chất lượng nhận giọng và phụ âm đầu cần thử lại trên robot.
+- Tìm nhạc Internet Archive giới hạn mục âm nhạc và tiêu đề. SoundCloud có đường gọi resolver HTTPS dành cho OAuth hợp lệ. Bản build chỉ truy cập được khi có application SoundCloud đã đăng ký và resolver triển khai hợp đồng mô tả trong hướng dẫn. Track yêu cầu định dạng khác MP3 báo lỗi rõ.
+
+GitHub runner kiểm thử kỹ thuật và build. Kiểm thử cơ khí, nguồn, hội thoại thực và dịch vụ SoundCloud cần thực hiện riêng.

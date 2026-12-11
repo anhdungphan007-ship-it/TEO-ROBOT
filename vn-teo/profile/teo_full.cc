@@ -11,6 +11,7 @@
 #include "teo_motor_policy.h"
 #include "teo_audio.h"
 #include "teo_stream.h"
+#include "teo_soundcloud_config.h"
 #include <algorithm>
 #include <atomic>
 #include <cJSON.h>
@@ -38,7 +39,9 @@ std::atomic<uint32_t> rise{0}, pulse{0};
 std::atomic<size_t> dac{0}, played{0};
 std::mutex mu;
 std::string action, value, message = "Chưa phát", title, query;
+bool soundcloud_source = false; // Owned by Control.
 bool servo_ready = false;
+std::mutex servo_mu;
 unsigned page = 1;
 int64_t Now() { return esp_timer_get_time() / 1000; }
 void Msg(const std::string &s) {
@@ -54,14 +57,19 @@ void IRAM_ATTR Echo(void *) {
     pulse = now - rise.exchange(0);
 }
 bool Servo(int a) {
+  std::lock_guard<std::mutex> lock(servo_mu);
   if (!servo_ready)
     return false;
   a = std::clamp(a, 30, 150);
+  servo_at = Now(); // Invalidate the old front sample before changing PWM.
+  if (ledc_set_duty_and_update(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4,
+                               teo_full::ServoDuty(a), 0) != ESP_OK) {
+    distance = -1;
+    return false;
+  }
   angle = a;
-  servo_at = Now();
-  return ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4,
-                       teo_full::ServoDuty(a)) == ESP_OK &&
-         ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4) == ESP_OK;
+  ESP_LOGI("TeoServo", "GPIO21 timer1 channel4 50Hz angle=%d duty=%d", a, teo_full::ServoDuty(a));
+  return true;
 }
 void StopPlayers() {
   auto &app = Application::GetInstance();
@@ -90,6 +98,23 @@ std::string Str(cJSON *j, const char *key) {
     v = cJSON_GetArrayItem(v, 0);
   return cJSON_IsString(v) ? v->valuestring : "";
 }
+std::string ResolveSoundCloud(const std::string &search, unsigned result) {
+  const std::string endpoint = TEO_SOUNDCLOUD_RESOLVER;
+  if (endpoint.empty())
+    throw std::runtime_error("SoundCloud chưa cấu hình máy chủ OAuth");
+  if (search.empty() || search.size() > 160 || result < 1 || result > 50)
+    throw std::runtime_error("Từ khóa hoặc trang SoundCloud ngoài giới hạn");
+  auto response = TeoStream::Text(endpoint + "?q=" + Encode(search) +
+      "&index=" + std::to_string(result - 1), 8192);
+  std::unique_ptr<cJSON, decltype(&cJSON_Delete)> json(cJSON_Parse(response.c_str()), cJSON_Delete);
+  auto url = Str(json.get(), "stream_url");
+  auto track = Str(json.get(), "title");
+  if (Str(json.get(), "format") != "mp3" || url.rfind("https://", 0) != 0 || track.empty())
+    throw std::runtime_error("SoundCloud chưa trả nguồn MP3 HTTPS phát được");
+  std::lock_guard<std::mutex> lock(mu);
+  title = track;
+  return url;
+}
 void Control(void *) {
   for (;;) {
     std::string a, v;
@@ -110,7 +135,7 @@ void Control(void *) {
         TeoFace::State(TeoFace::Music);
         Msg("Đã xuất PCM tới I2S; chưa xác nhận âm thanh vật lý");
       }
-      if (a == "music" || a == "next" || a == "url" ||
+      if (a == "music" || a == "soundcloud" || a == "next" || a == "url" ||
           a == "mp3_url") {
         if (halted) {
           ESP_LOGW("TeoFull", "Media rejected during emergency stop");
@@ -146,10 +171,11 @@ void Control(void *) {
           app.Schedule([]() { Application::GetInstance().StartListening(); });
         if (a == "stop")
           Msg("Đã dừng phát");
-      } else if (a == "music" || a == "next") {
+      } else if (a == "music" || a == "soundcloud" || a == "next") {
         StopPlayers();
         app.GetAudioService().ClearMediaPcm();
-        if (a == "music") {
+        if (a != "next") {
+          soundcloud_source = a == "soundcloud";
           query = v;
           page = 1;
         } else
@@ -162,7 +188,10 @@ void Control(void *) {
           std::lock_guard<std::mutex> l(mu);
           title = query;
         }
-        bool ok = app.GetMusic() && app.GetMusic()->Download(query, "");
+        bool ok = app.GetMusic() &&
+            (soundcloud_source
+                 ? app.GetMusic()->StartStreaming(ResolveSoundCloud(query, page))
+                 : app.GetMusic()->Download(query, ""));
         if (!ok) {
           TeoFull::MediaFailure("Tìm/tải MP3 không thành công; chưa phát PCM");
         }
@@ -191,6 +220,10 @@ void Control(void *) {
           Servo(30);
         } else
           Msg("Cần bật cảm biến và dừng motor trước khi quét");
+      }
+      if (media && !played && requested_at && Now() - requested_at > 2000 &&
+          !(app.GetMusic() && app.GetMusic()->IsPlaying())) {
+        TeoFull::MediaFailure("Nguồn đã đóng trước khung PCM đầu tiên");
       }
       if (media && played && Now() - last_pcm > 1000 &&
           !(app.GetMusic() && app.GetMusic()->IsPlaying())) {
@@ -267,6 +300,37 @@ void Console(void *) {
         ESP_LOGI("TeoSystem", "%s", TeoFull::Status().c_str());
       continue;
     }
+    if (!strcmp(line, "HELP") || !strcmp(line, "TEO_HELP")) {
+      puts("HELP | TEO_HELP | TEO_SYSTEM_STATUS | TEO_RAM_STATUS | TEO_TASK_STATUS");
+      puts("TEO_AUDIO_STATUS | TEO_MIC_TEST | TEO_DAC_TEST 440/1000 | TEO_MEDIA_STATUS");
+      puts("TEO_MOTOR_STATUS | TEO_MOTOR_STOP | TEO_MOTOR_TEST L/R/B duty [Hz [F/R [ms]]]");
+      puts("TEO_SERVO_TEST 30..150 | TEO_SERVO_REVERSE 0/1 | TEO_RANGE_TEST | TEO_TFT_TEST | TEO_BUTTON_STATUS");
+      continue;
+    }
+    if (!strcmp(line, "TEO_RANGE_TEST")) {
+      ESP_LOGI("TeoRange", "TRIG39 ECHO40 enabled=%d angle=%d cm=%d age_ms=%lld",
+               int(sensor.load()), angle.load(), distance.load(),
+               static_cast<long long>(Now() - measured.load()));
+      continue;
+    }
+    if (!strcmp(line, "TEO_BUTTON_STATUS")) {
+      ESP_LOGI("TeoButton", "GPIO38 raw=%d pressed=%d emergency=%d",
+               gpio_get_level(GPIO_NUM_38), int(button_down.load()), int(halted.load()));
+      continue;
+    }
+    if (!strcmp(line, "TEO_TFT_TEST")) {
+      TeoFace::Priority("TFT GPIO12/11/10/9/14", 3500);
+      continue;
+    }
+    int servo_test = 0;
+    char servo_extra = 0;
+    if (!strncmp(line, "TEO_SERVO_TEST ", 15)) {
+      if (sscanf(line + 15, "%d %c", &servo_test, &servo_extra) != 1 ||
+          servo_test < 30 || servo_test > 150 || !TeoMotor::Idle() ||
+          button_down || halted || !Servo(servo_test))
+        ESP_LOGW("TeoServo", "Servo test từ chối");
+      continue;
+    }
     if (!strcmp(line, "TEO_TASK_STATUS")) { LogTasks(); continue; }
     if (!strcmp(line, "TEO_AUDIO_STATUS")) {
       ESP_LOGI("TeoAudio", "%s", TeoAudio::Status().c_str());
@@ -338,7 +402,7 @@ void Console(void *) {
       });
       continue;
     }
-    memset(line,0,sizeof(line));
+    if (line[0]) ESP_LOGW("TeoSerial", "Lệnh không hỗ trợ. Gõ HELP.");
   }
 }
 
@@ -383,9 +447,9 @@ void Hardware(void *) {
     }
     if (sensor) {
       auto width = pulse.exchange(0);
-      if (width > 100 && width < 23500) {
+      if (width >= 116 && width <= 23200 && trigger > servo_at + 200) {
         distance = width / 58;
-        measured = now;
+        measured = trigger;
       }
       if (now - trigger >= 60) {
         if (now - measured > 350)
@@ -446,8 +510,10 @@ void Init() {
   c.pull_down_en = GPIO_PULLDOWN_ENABLE;
   gpio_config(&c);
   auto e = gpio_install_isr_service(0);
-  if (e == ESP_OK || e == ESP_ERR_INVALID_STATE)
-    gpio_isr_handler_add(GPIO_NUM_40, Echo, nullptr);
+  const bool echo_ready = (e == ESP_OK || e == ESP_ERR_INVALID_STATE) &&
+      gpio_isr_handler_add(GPIO_NUM_40, Echo, nullptr) == ESP_OK;
+  if (!echo_ready)
+    ESP_LOGE("TeoRange", "Không đăng ký được ISR GPIO40");
   gpio_intr_disable(GPIO_NUM_40);
   ledc_timer_config_t t = {};
   t.speed_mode = LEDC_LOW_SPEED_MODE;
@@ -466,7 +532,7 @@ void Init() {
                     ESP_OK; // no pulse/movement until explicit command
   // Manual starts with front ranging armed. Motor remains idle at boot.
   guard = true;
-  if (servo_ready && Servo(90) && gpio_intr_enable(GPIO_NUM_40) == ESP_OK)
+  if (echo_ready && servo_ready && Servo(90) && gpio_intr_enable(GPIO_NUM_40) == ESP_OK)
     sensor = true;
   if (xTaskCreate(Hardware, "teo_button_range", 4096, nullptr, 5, nullptr) !=
       pdPASS)
@@ -501,6 +567,13 @@ bool PauseConversation() {
 
 bool MediaReady() {
   return media && !paused && !speaking && !halted;
+}
+bool ArmVoiceMotor() {
+  if (button_down || halted || MediaActive() || !sensor || scan)
+    return false;
+  if (angle != 90 && !Servo(90))
+    return false;
+  return true; // A later movement still requires fresh, clear front range.
 }
 bool MotionAllowed() {
   return !button_down && !halted && !MediaActive() &&
@@ -597,9 +670,16 @@ void Observe(const std::string &text) {
     TeoFace::Priority(Status().c_str(), 5000);
     return;
   }
-  if (s == "mở nhạc soundcloud" || s == "phát nhạc soundcloud") {
-    TeoFace::Priority("SoundCloud cần kết nối API hợp lệ", 5000);
-    return;
+  for (const std::string prefix : {"mở nhạc soundcloud", "phát nhạc soundcloud",
+                                   "mở nhạc trên soundcloud", "mo nhac soundcloud"}) {
+    if (s == prefix) {
+      TeoFace::Priority("Nói mở nhạc SoundCloud + tên bài", 5000);
+      return;
+    }
+    if (s.rfind(prefix + " ", 0) == 0) {
+      Request("soundcloud", s.substr(prefix.size() + 1));
+      return;
+    }
   }
   if (s == "dừng nhạc" || s == "tắt nhạc")
     Request("stop");
@@ -627,8 +707,7 @@ std::string FindMusic(const std::string &q, const std::string &artist) {
       c = ' ';
   auto body = Json(
       "https://archive.org/advancedsearch.php?q=" +
-      Encode("mediatype:audio AND licenseurl:*publicdomain* AND (" + terms +
-             ")") +
+      Encode("mediatype:audio AND collection:audio_music AND licenseurl:*publicdomain* AND title:\"" + terms + "\"") +
       "&fl[]=identifier&fl[]=licenseurl&rows=1&page=" + std::to_string(page) +
       "&output=json");
   std::unique_ptr<cJSON, decltype(&cJSON_Delete)> j(cJSON_Parse(body.c_str()),
@@ -663,6 +742,18 @@ std::string FindMusic(const std::string &q, const std::string &artist) {
 }
 void RegisterTools() {
   auto &m = McpServer::GetInstance();
+  m.AddTool("self.music.soundcloud",
+            "Tìm và yêu cầu phát SoundCloud theo tên bài hoặc nghệ sĩ. Chỉ xác nhận khi có PCM.",
+            PropertyList({Property("query", kPropertyTypeString)}),
+            [](const PropertyList &p) -> ReturnValue {
+              if (!TEO_SOUNDCLOUD_RESOLVER[0])
+                return std::string("SoundCloud chưa cấu hình máy chủ OAuth");
+              auto search = p["query"].value<std::string>();
+              if (search.empty() || search.size() > 160)
+                return std::string("Từ khóa SoundCloud ngoài giới hạn");
+              Request("soundcloud", search);
+              return std::string("Đang chờ máy chủ tìm nguồn, chưa phát PCM");
+            });
   m.AddTool("self.media.play_mp3",
             "Phát URL HTTPS MP3 trực tiếp bằng Helix. Không nhận trang "
             "HTML/Spotify/HLS. Trả trạng thái chờ; chỉ xác nhận đã xuất sau "

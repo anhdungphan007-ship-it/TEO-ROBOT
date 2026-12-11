@@ -18,7 +18,7 @@ enum class Action {
   Slower,
   Speed,
   Status,
-  AutoEnable, AutoDisable, AutoGo
+  AutoEnable, AutoDisable, AutoGo, Arm, Disarm
 };
 struct Command {
   Action action = Action::None;
@@ -86,6 +86,10 @@ inline Command Parse(std::string s) {
     return {Action::AutoDisable};
   if (s == "tự động di chuyển" || s == "tu dong di chuyen")
     return {Action::AutoGo, -1};
+  if (s == "mở khóa motor" || s == "mo khoa motor")
+    return {Action::Arm};
+  if (s == "khóa motor" || s == "khoa motor")
+    return {Action::Disarm};
   Command c;
   for (int level = 1; level <= 3; ++level) {
     const auto number = std::to_string(level);
@@ -195,6 +199,7 @@ struct Engine {
     target_left = direction_left * duty * trim_left / 100;
     target_right = direction_right * duty * trim_right / 100;
   }
+  bool voice_armed = false;
   bool Moving() const { return deadline != 0; }
   void Invalidate() {
     turn_end = 0;
@@ -220,6 +225,7 @@ struct Engine {
   }
   void Session(bool open, int64_t now) {
     Stop(now);
+    voice_armed = false;
     online = open;
     listening = false;
   }
@@ -284,6 +290,7 @@ struct Engine {
     InvalidateGrant();
     command = Parse(text);
     if (command.action == Action::Stop) {
+      voice_armed = false;
       Stop(now);
       return true;
     }
