@@ -15,7 +15,7 @@ int main(int argc,char**){
    tick(nullptr);
    assert(pwm[0] > 0 && pwm[1] == 0 && pwm[2] == 0 && pwm[3] == 0);
    TeoMotor::Stop();
-   assert(timer_hz == 15000);
+   assert(timer_hz == 500);
    for (int duty : pwm) assert(duty == 0);
  }
  fake_now += 160;
@@ -24,7 +24,7 @@ int main(int argc,char**){
  tick(nullptr);
  assert(pwm[0] == 0 && pwm[1] > 0 && pwm[2] == 0 && pwm[3] > 0);
  TeoMotor::Stop();
- assert(timer_hz == 15000);
+ assert(timer_hz == 500);
  TeoMotor::RegisterTools();TeoMotor::Session(true);TeoMotor::Listen(true);
  fake_now=2900;TeoMotor::Vad(true);fake_now=2920;TeoMotor::Stt("tiến lên");
  auto& tools=McpServer::GetInstance().tools;tools.at("self.motor.execute")(PropertyList{{std::to_string(TeoMotor::Ticket())}});

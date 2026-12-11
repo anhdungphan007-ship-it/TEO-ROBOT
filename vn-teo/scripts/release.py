@@ -6,7 +6,7 @@ def request(url,data=None,content_type='application/json'):
  with urllib.request.urlopen(req,timeout=120) as res:return json.load(res)
 payload={'tag_name':tag,'target_commitish':os.environ['GITHUB_SHA'],'name':'TÈO — Xiaozhi Việt Nam '+version+' Public OTA','body':(root/'docs/RELEASE-NOTES.md').read_text(),'draft':True,'prerelease':False}
 if os.environ.get('TEO_USB_PRERELEASE') == '1':
- payload.update(name='TÈO — Xiaozhi Việt Nam '+version+' USB', prerelease=True)
+ payload.update(name='TÈO — Xiaozhi Việt Nam '+version+' – Memory, Motor & Audio Stability', prerelease=True)
 r=request('https://api.github.com/repos/'+repo+'/releases',json.dumps(payload).encode())
 for p in sorted((root/'dist').iterdir()):
  if p.is_file():

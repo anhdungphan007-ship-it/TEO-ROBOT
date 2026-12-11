@@ -10,8 +10,8 @@ constexpr int LEDC_LOW_SPEED_MODE=0,LEDC_TIMER_10_BIT=10,LEDC_TIMER_0=0,LEDC_AUT
 struct ledc_timer_config_t{int speed_mode,duty_resolution,timer_num,freq_hz,clk_cfg;};
 struct ledc_channel_config_t{int gpio_num,speed_mode,channel,timer_sel,duty;};
 inline int pwm[4]={};inline int gpios[4]={};inline int64_t fake_now=0;inline bool fail=false;inline int64_t period=0;
-inline int ledc_timer_config(ledc_timer_config_t* t){assert(t->freq_hz==15000);return fail?1:0;}
-inline unsigned timer_hz = 15000;
+inline int ledc_timer_config(ledc_timer_config_t* t){assert(t->freq_hz==500);return fail?1:0;}
+inline unsigned timer_hz = 500;
 inline int ledc_set_freq(int, int, unsigned hz) {
   if (fail) return 1;
   for (int duty : pwm) assert(duty == 0);

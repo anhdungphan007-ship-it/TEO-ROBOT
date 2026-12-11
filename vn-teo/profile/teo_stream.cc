@@ -4,6 +4,7 @@
 #include <climits>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
 #include <esp_http_client.h>
@@ -27,7 +28,7 @@ struct Http {
     location = static_cast<char *>(heap_caps_malloc(
         teo_http::MaxUrl + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!current || !location || !teo_http::TxBytes(url.c_str())) {
-      ESP_LOGW("TeoOTA", "HTTP PSRAM/URL allocation rejected");
+      ESP_LOGW("TeoMediaHTTP", "HTTP PSRAM/URL allocation rejected");
       return;
     }
     memcpy(current, url.c_str(), url.size() + 1);
@@ -36,7 +37,7 @@ struct Http {
         return;
       // Trusted hosts only; test policy also rejects CR/LF and userinfo hosts.
       if (!Allowed(current)) {
-        ESP_LOGW("TeoOTA", "Untrusted HTTPS redirect");
+        ESP_LOGW("TeoMediaHTTP", "Untrusted HTTPS redirect");
         return;
       }
       size_t tx = teo_http::TxBytes(current);
@@ -74,7 +75,7 @@ struct Http {
         return ESP_OK;
       };
       ESP_LOGI(
-          "TeoOTA",
+          "TeoMediaHTTP",
           "HTTP redirect=%d url_bytes=%u TX=%u RX=%u internal=%u largest=%u",
           redirect, unsigned(strlen(current)), unsigned(tx),
           unsigned(teo_http::RxBytes),
@@ -94,7 +95,7 @@ struct Http {
       }
       auto err = esp_http_client_open(h, 0);
       if (err != ESP_OK) {
-        ESP_LOGW("TeoOTA", "HTTP open failed err=%s; keeping current app",
+        ESP_LOGW("TeoMediaHTTP", "HTTP open failed err=%s",
                  esp_err_to_name(err));
         Close();
         return;
@@ -102,7 +103,7 @@ struct Http {
       auto len = esp_http_client_fetch_headers(h);
       int status = esp_http_client_get_status_code(h);
       if (len < 0 || header_error) {
-        ESP_LOGW("TeoOTA", "HTTP headers rejected status=%d bytes=%u", status,
+        ESP_LOGW("TeoMediaHTTP", "HTTP headers rejected status=%d bytes=%u", status,
                  unsigned(bounds.headers));
         Close();
         return;
@@ -118,7 +119,7 @@ struct Http {
         memcpy(current, location, strlen(location) + 1);
         continue;
       }
-      ESP_LOGW("TeoOTA", "HTTP status=%d or redirect limit; no reboot", status);
+      ESP_LOGW("TeoMediaHTTP", "HTTP status=%d or redirect limit; no reboot", status);
       return;
     }
   }
@@ -209,6 +210,12 @@ bool Hls(const std::string &source,
   std::deque<std::string> seen;
   teo_stream::TsAac demux;
   unsigned depth = 0;
+  constexpr size_t read_size = 2048;
+  std::unique_ptr<uint8_t, decltype(&heap_caps_free)> read_buffer(
+      static_cast<uint8_t*>(heap_caps_malloc(read_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+      heap_caps_free);
+  if (!read_buffer)
+    throw std::runtime_error("Thiếu PSRAM cho bộ đệm HLS");
   while (active()) {
     auto list = Text(url, 16384);
     if (list.rfind("#EXTM3U", 0) != 0)
@@ -238,11 +245,11 @@ bool Hls(const std::string &source,
       if (!h.Ok())
         throw std::runtime_error("Không tải được đoạn HLS");
       teo_stream::Id3Aac adts;
-      uint8_t b[2048];
+      auto* b = read_buffer.get();
       bool first = true, ts = false;
       size_t total = 0;
       while (active()) {
-        int n = h.Read(reinterpret_cast<char *>(b), sizeof(b));
+        int n = h.Read(reinterpret_cast<char *>(b), read_size);
         if (n < 0)
           throw std::runtime_error("HLS bị mất mạng");
         if (!n)

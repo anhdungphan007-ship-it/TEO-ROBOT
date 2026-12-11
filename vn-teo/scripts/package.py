@@ -18,7 +18,7 @@ for line in ['CONFIG_USE_WECHAT_MESSAGE_STYLE=y','CONFIG_WEATHER_IDLE_DISPLAY_EN
 flash=json.loads((build/'flasher_args.json').read_text())['flash_files']
 expected={0:'bootloader.bin',0x8000:'partition-table.bin',0xf000:'ota_data_initial.bin',0x20000:f'teo-xiaozhi-vn-{version}-app.bin'}
 assert {int(k,0) for k in flash}==set(expected),flash
-report={'hardware_tested':False,'lvgl_commit':lvgl_sha,'upstream_commit':'137deb6791a93e4571dc6e183d1c0960ed8b22af','idf_version':subprocess.check_output(['idf.py','--version'],text=True).strip(),'files':[],'nvs_preserved':[{'offset':'0x9000','size':'0x6000'},{'offset':'0xC20000','size':'0x3E0000'}],'old_teo_ota_compatible':False,'motor_tools':True,'native_streaming':True,'software_tests':tests,'version':version,'baseline_commit':'f26c53f96f72eb65a5813ff8fbbf3a34d054245b','max_motor_ms':3000,'default_motor_ms':200,'max_pwm_percent':40,'aec_enabled':False,'ota_client_implemented':True,'public_distribution':True,'public_visibility_requires_security_audit':True,'psram_expected_bytes':8388608,'ram_runtime_metrics':'Boot log and native SystemInfo heap statistics; hardware PSRAM capacity not proven by CI','configuration_namespaces_unchanged_from_native_v1':True}
+report={'hardware_tested':False,'lvgl_commit':lvgl_sha,'upstream_commit':'137deb6791a93e4571dc6e183d1c0960ed8b22af','idf_version':subprocess.check_output(['idf.py','--version'],text=True).strip(),'files':[],'nvs_preserved':[{'offset':'0x9000','size':'0x6000'},{'offset':'0xC20000','size':'0x3E0000'}],'old_teo_ota_compatible':False,'motor_tools':True,'native_streaming':True,'software_tests':tests,'version':version,'baseline_commit':'f26c53f96f72eb65a5813ff8fbbf3a34d054245b','max_motor_ms':10000,'default_motor_ms':200,'max_pwm_percent':40,'aec_enabled':False,'ota_client_implemented':True,'public_distribution':True,'public_visibility_requires_security_audit':True,'psram_expected_bytes':8388608,'ram_runtime_metrics':'Boot log and native SystemInfo heap statistics; hardware PSRAM capacity not proven by CI','configuration_namespaces_unchanged_from_native_v1':True}
 for offset,path in sorted(flash.items(),key=lambda p:int(p[0],0)):
  addr=int(offset,0);src=build/path;data=src.read_bytes();name=expected[addr]
  if addr==0x20000: assert len(data)<0x600000 and data[0]==0xe9
@@ -84,10 +84,10 @@ url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases?
 req = urllib.request.Request(url, headers={'Authorization': 'Bearer '+os.environ['GH_TOKEN']})
 with urllib.request.urlopen(req, timeout=30) as response:
     releases = json.load(response)
-baseline = next(r for r in releases if r['tag_name'] == 'teo-xiaozhi-vn-v1.1.8')
-assert baseline['target_commitish'] == 'fef3759404823c8310d648c066d33bf9abca8c48'
-baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-1.1.8-app.bin')
-report.update(baseline_commit='fef3759404823c8310d648c066d33bf9abca8c48',
+baseline = next(r for r in releases if r['tag_name'] == 'teo-xiaozhi-vn-v1.1.9')
+assert baseline['target_commitish'] == '1beb18aa8b25e0afd1e4b2a5c8d5b14f80567bb3'
+baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-1.1.9-app.bin')
+report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500, baseline_commit='1beb18aa8b25e0afd1e4b2a5c8d5b14f80567bb3',
               ota_client_implemented=False, usb_only=True,
               linked_ota_checks_passed=True, app_bytes=len(app),
               baseline_app_bytes=baseline_bytes,
@@ -97,8 +97,12 @@ report.update(baseline_commit='fef3759404823c8310d648c066d33bf9abca8c48',
 with zipfile.ZipFile(out / f'teo-xiaozhi-vn-{version}-debug-elf.zip', 'w', zipfile.ZIP_DEFLATED) as z:
     z.write(elf, elf.name)
     z.write(mapfile, mapfile.name)
-for name in ('HARDWARE-TEST.md', 'RAM-OPTIMIZATION-REPORT.md', 'MOTOR-TEST-GUIDE.md'):
+for name in ('HARDWARE-TEST.md', 'HARDWARE-TEST-GUIDE.md', 'RAM-OPTIMIZATION-REPORT.md',
+             'MOTOR-TEST-GUIDE.md', 'MEMORY-AUDIT.md', 'ROOT-CAUSE-REPORT.md', 'VOICE-COMMANDS.md'):
     shutil.copy(root / 'docs' / name, out / name)
+for command in ('size-components', 'size-files'):
+    result = subprocess.check_output(['idf.py', command], cwd=vn, text=True)
+    (out / (command + '.txt')).write_text(result)
 (out / 'SHA256SUMS.txt').write_text(''.join(
     f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
     for path in sorted(out.iterdir()) if path.is_file()))

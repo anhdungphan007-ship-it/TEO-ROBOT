@@ -1,3 +1,3 @@
-# Thử trên robot
+# PENDING HARDWARE VALIDATION
 
-Xác minh phiên bản boot 1.1.9 và slot. Kiểm tra nghe/nói, GPIO38, servo và HC-SR04. Thực hiện MOTOR-TEST-GUIDE.md. Đo RAM và stack theo RAM-OPTIMIZATION-REPORT.md. Thử VOV1/2/3, Mozart Internet Archive và MP3 HTTPS, tạm dừng/tiếp tục/dừng, âm lượng, mất mạng, nhiều lượt phát và nhiều lượt hội thoại. Log PCM là bằng chứng đường I2S, nghe loa là bước đo riêng. Chưa có kết quả thử phần cứng cho bản này.
+Check version, active slot and ELF hash after USB flash. Measure RAM/DMA/high watermarks with TEO_RAM_STATUS and TEO_TASK_STATUS at boot, idle, listening, speaking, playback, after stopping, and after 20 transitions. Run conversation 15 minutes, VOV1 30 minutes, MP3 15 minutes. Repeat VOV2/VOV3, invalid stream, disconnect, timeout and GPIO38. Check actual I2S output and listen for quality. Test motor on floor after lifted-wheel checks. Measure driver voltage, current and temperature before considering a duty above 40%.

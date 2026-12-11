@@ -1,7 +1,3 @@
-# TÈO v1.1.9 USB
+# TÈO Xiaozhi VN v1.2.0 – Memory, Motor & Audio Stability
 
-Bản kiểm thử qua USB kế thừa v1.1.8. Loại module TeoOTA và đường tải firmware và máy chủ upload LAN của Xiaozhi. Giữ Wi-Fi, cấu hình tài khoản, TLS hội thoại/media, bootloader và phân vùng.
-
-Thêm lệnh motor tiếng Việt không dấu thuộc danh sách cho phép. Serial kiểm tra tiến/lùi và từng bên hoặc cả hai với giới hạn duty và thời gian. Cần kiểm tra PWM ở chân và motor trên robot. Media vẫn báo lỗi nếu thiếu RAM và chỉ xác nhận đường phát khi I2S tiếp nhận PCM. Cần thử VOV1/2/3, MP3 và hội thoại trên thiết bị.
-
-Tải APP BIN và ghi đúng slot đang boot theo FLASH-INSTRUCTIONS.md.
+USB-only prerelease from 1.1.9, ESP-IDF 5.5.1. Fix the decoded media divide-by-zero path, isolate media playback from conversation, remove one blocking AFE downstream path and add RAM snapshots. Motor default 500 Hz, bounded Serial duration up to 10 seconds, 40% duty cap. Bootloader, partition table, GPIO and Wi-Fi provisioning are retained. Hardware verification is pending. See ROOT-CAUSE-REPORT.md, MEMORY-AUDIT.md and HARDWARE-TEST-GUIDE.md.

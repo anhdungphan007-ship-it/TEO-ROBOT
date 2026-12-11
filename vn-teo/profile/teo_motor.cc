@@ -28,7 +28,7 @@ int maintenance_owner = 0;
 const char *last_reject = "";
 int64_t Now() { return esp_timer_get_time() / 1000; }
 const int pins[] = {4, 5, 6, 7};
-constexpr int pwm_hz = 15000;
+constexpr int pwm_hz = 500;
 constexpr int pwm_max = 1023;
 int diagnostic_hz = pwm_hz;
 int64_t motion_started = 0;
@@ -97,7 +97,7 @@ void Tick(void *) {
         "PWM applied left=%d right=%d remaining=%lldms fault=%d inhibited=%d; "
         "no encoder",
         engine.left, engine.right,
-        static_cast<long long>(std::max<int64_t>(0, engine.deadline - now)),
+        static_cast<long long>(engine.deadline == INT64_MAX ? -1 : std::max<int64_t>(0, engine.deadline - now)),
         engine.fault, engine.inhibited);
     ESP_LOGI("TeoMotor", "LEDC registers GPIO4=%u GPIO5=%u GPIO6=%u GPIO7=%u",
              unsigned(ledc_get_duty(LEDC_LOW_SPEED_MODE, static_cast<ledc_channel_t>(0))),
@@ -126,7 +126,7 @@ std::string StatusLocked() {
       "%s\nPWM %d/%d %lldms\nTốc độ đặt:%d%%; chỉ xác nhận PWM, chưa có "
       "encoder",
       (last_reject[0] ? last_reject : state), engine.left, engine.right,
-      static_cast<long long>(std::max<int64_t>(0, engine.deadline - Now())),
+      static_cast<long long>(engine.deadline == INT64_MAX ? -1 : std::max<int64_t>(0, engine.deadline - Now())),
       engine.speed);
   return std::string(b) + "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
          " ms; " + last_run_stop;
@@ -238,15 +238,15 @@ bool StartSerialDiagnostic(bool left_motor, int duty, int hz) {
   return StartSerialDiagnostic(left_motor, !left_motor, false, duty, hz);
 }
 bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse,
-                           int duty, int hz) {
+                           int duty, int hz, int duration_ms) {
   std::lock_guard<std::mutex> lock(mu);
 #ifndef TEO_HOST_TEST
   if (!TeoFull::MotionAllowed())
     return false;
 #endif
   const auto now = Now();
-  if ((hz != 500 && hz != 1000 && hz != 5000 && hz != pwm_hz) ||
-      !ready || !engine.StartDiagnostic(left_motor, right_motor, reverse, duty, now))
+  if ((hz != 500 && hz != 1000 && hz != 5000 && hz != 15000) ||
+      !ready || !engine.StartDiagnostic(left_motor, right_motor, reverse, duty, now, duration_ms))
     return false;
   if (ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0, hz) != ESP_OK) {
     engine.Stop(now);
@@ -261,8 +261,8 @@ bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse,
     return false;
   }
   motion_started = now;
-  ESP_LOGI("TeoMotor", "Serial left=%d right=%d reverse=%d duty=%d%% (%d/1023), %u Hz LEDC readback, pulse=500 ms",
-           left_motor, right_motor, reverse, duty, duty * pwm_max / 100, configured);
+  ESP_LOGI("TeoMotor", "Serial left=%d right=%d reverse=%d duty=%d%% (%d/1023), %u Hz LEDC readback, pulse=%d ms",
+           left_motor, right_motor, reverse, duty, duty * pwm_max / 100, configured, duration_ms);
   return true;
 }
 void Listen(bool on) {
@@ -311,7 +311,7 @@ void Stt(const std::string &text) {
       motion_started = now;
       ESP_LOGI("TeoMotor", "Voice target=%d/%d duty%%, %d Hz, duration=%lld ms",
                engine.target_left, engine.target_right, pwm_hz,
-               static_cast<long long>(engine.deadline - now));
+               static_cast<long long>(engine.deadline == INT64_MAX ? -1 : engine.deadline - now));
     }
     if (parsed && engine.command.action == teo::Action::Stop)
       stop_reason = "voice stop";
@@ -358,7 +358,7 @@ void RegisterTools() {
   auto &m = McpServer::GetInstance();
   m.AddTool("self.motor.execute",
             "Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay "
-            "trái/phải, nhanh/chậm hơn, tốc độ 0–40%, thời gian tối đa 3 giây. "
+            "trái/phải, nhanh/chậm hơn, tốc độ 0–40%, thời gian tối đa 10 giây. "
             "Lệnh motor đã được xử lý trực tiếp từ STT mới; tool chỉ đọc xác "
             "nhận PWM thực, tránh quyền MCP bị hết hạn khi AI nói; không tự "
             "suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",

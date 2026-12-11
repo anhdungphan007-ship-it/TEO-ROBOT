@@ -79,18 +79,31 @@ inline Command Parse(std::string s) {
       break;
     }
   Command c;
-  for (auto p : {" hai giây", " 2 giây", " một giây", " 1 giây", " ba giây",
-                 " 3 giây"}) {
-    std::string t = p;
-    if (s.size() > t.size() &&
-        s.compare(s.size() - t.size(), t.size(), t) == 0) {
-      c.ms = (t == " hai giây" || t == " 2 giây")  ? 2000
-             : (t == " ba giây" || t == " 3 giây") ? 3000
-                                                   : 1000;
-      s.resize(s.size() - t.size());
+  const std::pair<const char*, int> durations[] = {
+      {" 10 giây", 10000}, {" 10 giay", 10000}, {" 5 giây", 5000},
+      {" 5 giay", 5000}, {" năm giây", 5000}, {" hai giây", 2000},
+      {" 2 giây", 2000}, {" một giây", 1000}, {" 1 giây", 1000},
+      {" ba giây", 3000}, {" 3 giây", 3000},
+  };
+  for (const auto &duration : durations) {
+    const std::string suffix = duration.first;
+    if (s.size() > suffix.size() &&
+        s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      c.ms = duration.second;
+      s.resize(s.size() - suffix.size());
       break;
     }
   }
+  if (s == "tien" || s == "tien len") s = "tiến";
+  if (s == "lui" || s == "lui lai") s = "lùi";
+  if (s == "quay trái liên tục" || s == "quay trai lien tuc")
+    return {Action::Left, -1};
+  if (s == "quay phải liên tục" || s == "quay phai lien tuc")
+    return {Action::Right, -1};
+  if (s == "tăng tốc 10%" || s == "tang toc 10%")
+    return {Action::Faster, 200, 10};
+  if (s == "giảm tốc 10%" || s == "giam toc 10%")
+    return {Action::Slower, 200, 10};
   if (s == "thử motor trái" || s == "kiểm tra motor trái")
     c.action = Action::TestLeft;
   else if (s == "thử motor phải" || s == "kiểm tra motor phải")
@@ -110,21 +123,23 @@ inline Command Parse(std::string s) {
            s == "turn right")
     c.action = Action::Right;
   else if (s == "dừng" || s == "dừng ngay" || s == "dừng lại" || s == "stop" ||
-           s == "stop now")
+           s == "stop now" || s == "dừng khẩn cấp" || s == "dung khan cap")
     c.action = Action::Stop;
   else if (s == "đi nhanh hơn" || s == "nhanh hơn" || s == "tăng tốc" ||
-           s == "speed up")
+           s == "speed up" || s == "chạy nhanh hơn" || s == "chay nhanh hon")
     c.action = Action::Faster;
   else if (s == "đi chậm hơn" || s == "chậm hơn" || s == "giảm tốc" ||
-           s == "chạy chậm" || s == "slow down")
+           s == "chạy chậm" || s == "slow down" || s == "chạy chậm hơn" || s == "chay cham hon")
     c.action = Action::Slower;
   else if (s == "kiểm tra trạng thái motor" || s == "trạng thái motor")
     c.action = Action::Status;
   else
-    for (int n = 0; n <= 40; n++)
+    for (int n = 0; n <= 100; n++)
       if (s == "đặt tốc độ " + std::to_string(n) + " phần trăm" ||
           s == "tốc độ " + std::to_string(n) + "%" ||
-          s == "đặt tốc độ " + std::to_string(n) + "%") {
+          s == "đặt tốc độ " + std::to_string(n) + "%" ||
+          s == "chạy ở tốc độ " + std::to_string(n) + "%" ||
+          s == "chay o toc do " + std::to_string(n) + "%") {
         c.action = Action::Speed;
         c.speed = n;
         break;
@@ -253,7 +268,7 @@ struct Engine {
       // Changes the next movement's speed. Never extends an active deadline.
       speed = std::clamp(c.action == Action::Speed
                              ? c.speed
-                             : speed + (c.action == Action::Faster ? 5 : -5),
+                             : speed + (c.action == Action::Faster ? 1 : -1) * (c.speed == 10 ? 10 : 5),
                          0, 40);
       return true;
     }
@@ -300,7 +315,7 @@ struct Engine {
                      : speed;
     target_left = l * std::clamp(capped * trim_left / 100, 0, 40);
     target_right = r * std::clamp(capped * trim_right / 100, 0, 40);
-    deadline = now + std::clamp(c.ms, 1, 3000);
+    deadline = c.ms == -1 ? INT64_MAX : now + std::clamp(c.ms, 1, 10000);
     active_action = c.action;
     return true;
   }
@@ -308,9 +323,9 @@ struct Engine {
     return StartDiagnostic(left_motor, !left_motor, false, duty, now);
   }
   bool StartDiagnostic(bool left_motor, bool right_motor, bool reverse,
-                       int duty, int64_t now) {
+                       int duty, int64_t now, int duration_ms = 500) {
     if (Moving() || inhibited || fault ||
-        (!left_motor && !right_motor) || duty < 10 || duty > 40 || duty % 10 != 0)
+        (!left_motor && !right_motor) || duty < 1 || duty > 40 || duration_ms < 1 || duration_ms > 10000)
       return false;
     Invalidate();
     diagnostic = true;
@@ -318,7 +333,7 @@ struct Engine {
     target_left = left_motor ? signed_duty : 0;
     target_right = right_motor ? signed_duty : 0;
     dead_until = std::max(now, stopped_at + 150);
-    deadline = dead_until + 500;
+    deadline = dead_until + duration_ms;
     active_action = left_motor ? Action::TestLeft : Action::TestRight;
     return true;
   }

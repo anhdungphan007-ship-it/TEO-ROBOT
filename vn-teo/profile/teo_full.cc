@@ -122,7 +122,7 @@ void Control(void *) {
           return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         };
         const auto before = available();
-        if (before < 65536 && !exclusive_media.exchange(true)) {
+        if (!exclusive_media.exchange(true)) {
           if (!TeoFull::PauseConversation()) {
             TeoFull::MediaFailure("Không tạm ngừng được hội thoại; media chưa phát");
             continue;
@@ -150,6 +150,7 @@ void Control(void *) {
           Msg("Đã dừng phát");
       } else if (a == "music" || a == "next") {
         StopPlayers();
+        app.GetAudioService().ClearMediaPcm();
         if (a == "music") {
           query = v;
           page = 1;
@@ -169,6 +170,7 @@ void Control(void *) {
         }
       } else if (a == "radio") {
         StopPlayers();
+        app.GetAudioService().ClearMediaPcm();
         media = true;
         paused = false;
         played = 0;
@@ -183,6 +185,7 @@ void Control(void *) {
         }
       } else if (a == "url" || a == "mp3_url") {
         StopPlayers();
+        app.GetAudioService().ClearMediaPcm();
         if (v.rfind("https://", 0) != 0) {
           TeoFull::MediaFailure("Chỉ cho phép HTTPS media");
           continue;
@@ -213,6 +216,8 @@ void Control(void *) {
           !(app.GetMusic() && app.GetMusic()->IsPlaying()) &&
           !(app.GetRadio() && app.GetRadio()->IsPlaying())) {
         media = false;
+        StopPlayers();
+        app.GetAudioService().ClearMediaPcm();
         exclusive_media = false;
         Msg("Đã kết thúc phát PCM");
       }
@@ -229,6 +234,45 @@ void Control(void *) {
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
+void LogRam() {
+  const auto internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  const auto external = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+  const auto dma = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+  ESP_LOGI("TeoRAM", "internal total/free/min/largest=%u/%u/%u/%u PSRAM total/free=%u/%u DMA free/largest=%u/%u tasks=%u stack_min=%u AI=%d media=%d",
+           unsigned(heap_caps_get_total_size(internal)), unsigned(heap_caps_get_free_size(internal)),
+           unsigned(heap_caps_get_minimum_free_size(internal)), unsigned(heap_caps_get_largest_free_block(internal)),
+           unsigned(heap_caps_get_total_size(external)), unsigned(heap_caps_get_free_size(external)),
+           unsigned(heap_caps_get_free_size(dma)), unsigned(heap_caps_get_largest_free_block(dma)),
+           unsigned(uxTaskGetNumberOfTasks()), unsigned(uxTaskGetStackHighWaterMark(nullptr)),
+           int(Application::GetInstance().GetDeviceState()), int(TeoFull::MediaActive()));
+}
+void LogTasks() {
+#if CONFIG_FREERTOS_USE_TRACE_FACILITY
+  const auto capacity = uxTaskGetNumberOfTasks() + 4;
+  if (capacity > 128) {
+    ESP_LOGW("TeoRAM", "Too many tasks for bounded snapshot");
+    return;
+  }
+  std::unique_ptr<TaskStatus_t, decltype(&heap_caps_free)> tasks(
+      static_cast<TaskStatus_t*>(heap_caps_calloc(capacity, sizeof(TaskStatus_t),
+                                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+      heap_caps_free);
+  if (!tasks) {
+    ESP_LOGW("TeoRAM", "No PSRAM for task snapshot");
+    return;
+  }
+  const auto count = uxTaskGetSystemState(tasks.get(), capacity, nullptr);
+  for (UBaseType_t i = 0; i < count; ++i) {
+    const auto& t = tasks.get()[i];
+    ESP_LOGI("TeoRAM", "%s priority=%u state=%u stack_min=%u",
+             t.pcTaskName, unsigned(t.uxCurrentPriority), unsigned(t.eCurrentState),
+             unsigned(t.usStackHighWaterMark));
+  }
+#else
+  ESP_LOGI("TeoRAM", "Tasks=%u console_stack_min=%u",
+           unsigned(uxTaskGetNumberOfTasks()), unsigned(uxTaskGetStackHighWaterMark(nullptr)));
+#endif
+}
 void Console(void *) {
   char line[512];
   for (;;) {
@@ -237,7 +281,27 @@ void Console(void *) {
       vTaskDelay(pdMS_TO_TICKS(250));
       continue;
     }
-    if (!strcmp(line, "TEO_MIC_TEST\n") || !strcmp(line, "TEO_MIC_TEST\r\n")) {
+    line[strcspn(line, "\r\n")] = 0;
+    if (!strcmp(line, "TEO_RAM_STATUS") || !strcmp(line, "TEO_SYSTEM_STATUS")) {
+      LogRam();
+      if (!strcmp(line, "TEO_SYSTEM_STATUS"))
+        ESP_LOGI("TeoSystem", "%s", TeoFull::Status().c_str());
+      continue;
+    }
+    if (!strcmp(line, "TEO_TASK_STATUS")) { LogTasks(); continue; }
+    if (!strcmp(line, "TEO_AUDIO_STATUS")) {
+      ESP_LOGI("TeoAudio", "%s", TeoAudio::Status().c_str());
+      continue;
+    }
+    if (!strcmp(line, "TEO_MEDIA_STATUS")) {
+      ESP_LOGI("TeoFull", "%s", TeoFull::Status().c_str());
+      continue;
+    }
+    if (!strcmp(line, "TEO_MOTOR_STATUS")) {
+      ESP_LOGI("TeoMotor", "%s", TeoMotor::Status().c_str());
+      continue;
+    }
+    if (!strcmp(line, "TEO_MIC_TEST")) {
       Application::GetInstance().Schedule([]() {
         try {
           TeoAudio::AuthorizeSerialTest(1);
@@ -252,22 +316,26 @@ void Console(void *) {
       continue;
     }
     char side = 0, direction = 'F', extra = 0;
-    int duty = 0, test_hz = 15000;
+    int duty = 0, test_hz = 500, duration = 500;
     if (!strncmp(line, "TEO_MOTOR_TEST ", 15)) {
-      const int fields = sscanf(line, "TEO_MOTOR_TEST %c %d %d %c %c",
-                                &side, &duty, &test_hz, &direction, &extra);
+      const int fields = sscanf(line, "TEO_MOTOR_TEST %c %d %d %c %d %c",
+                                &side, &duty, &test_hz, &direction, &duration, &extra);
       char tail = 0;
       const bool short_form = fields == 2 &&
           sscanf(line, "TEO_MOTOR_TEST %c %d %c", &side, &duty, &tail) == 2;
-      if ((!short_form && fields != 3 && fields != 4) ||
+      char trailing = 0;
+      const bool without_duration = fields == 4 &&
+          sscanf(line, "TEO_MOTOR_TEST %c %d %d %c %c",
+                 &side, &duty, &test_hz, &direction, &trailing) == 4;
+      if ((!short_form && fields != 3 && !without_duration && fields != 5) ||
           (side != 'L' && side != 'R' && side != 'B') ||
           (direction != 'F' && direction != 'R') ||
           !TeoMotor::StartSerialDiagnostic(side != 'R', side != 'L',
-                                           direction == 'R', duty, test_hz))
-        ESP_LOGW("TeoMotor", "Serial: TEO_MOTOR_TEST L/R/B 10/20/30/40 [500/1000/5000/15000 [F/R]]");
+                                           direction == 'R', duty, test_hz, duration))
+        ESP_LOGW("TeoMotor", "Serial: TEO_MOTOR_TEST L/R/B 1..40 [500/1000/5000/15000 [F/R [1..10000ms]]]");
       continue;
     }
-    if (!strcmp(line, "TEO_MOTOR_STOP\n") || !strcmp(line, "TEO_MOTOR_STOP\r\n")) {
+    if (!strcmp(line, "TEO_MOTOR_STOP")) {
       TeoMotor::Stop();
       continue;
     }
