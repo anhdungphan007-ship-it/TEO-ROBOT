@@ -30,3 +30,10 @@ edit('display/lcd_display.cc',
 edit('display/lcd_display.cc',
      r'^void LcdDisplay::periodicUpdateTask\(\) \{[\s\S]*?(?=^void LcdDisplay::create_canvas)',
      'void LcdDisplay::periodicUpdateTask() {}\n\n')
+edit('features/music/esp32_music.cc',
+     r'(?m)^    if \(music_url\.find\("\.m3u8"\) != std::string::npos\)\n'
+     r'      TeoStream::Hls\(music_url, sink, active\);\n    else\n'
+     r'      TeoStream::Bytes\(music_url, payload, active\);',
+     '    if (music_url.find(".m3u8") != std::string::npos)\n'
+     '      throw std::runtime_error("Nguồn nhạc này cần HLS; chỉ hỗ trợ MP3 HTTPS");\n'
+     '    TeoStream::Bytes(music_url, payload, active);')
