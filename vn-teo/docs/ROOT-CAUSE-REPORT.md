@@ -17,3 +17,5 @@ The AAC decoder produced 48 kHz mono PCM. The log shows resampler initialization
 1.2.0 uses bounded fixed-point area conversion in the media path, retaining 24 kHz I2S and preserving sample phase between frames. No resampler handle is allocated. Invalid rates and oversized PCM fail before division. Media parks the native conversation transport and the power timer does not disable its I2S output. Any remaining physical audio dropouts require board testing.
 
 The AFE callback could previously block the fetch task for 250 ms while MIC feed delivered a frame every 32 ms. The send path now drops and counts a frame immediately when the downstream queue is full. This removes one demonstrated backpressure path. It does not establish that every hardware AFE overflow came from that path.
+
+Lightweight removes the radio source and keeps the 1.2.0 checked PCM conversion and AFE downstream backpressure fix for music/conversation.

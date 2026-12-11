@@ -4,7 +4,6 @@
 #include "board.h"
 #include "display.h"
 #include "features/music/music.h"
-#include "features/music/radio.h"
 #include "mcp_server.h"
 #include "teo_face.h"
 #include "teo_full_policy.h"
@@ -29,6 +28,7 @@
 #include <mutex>
 #include <stdexcept>
 namespace {
+std::atomic<bool> reverse_scan{false};
 std::atomic<bool> first_pcm{false}, exclusive_media{false};
 std::atomic<bool> button_down{false}, halted{false}, paused{false},
     speaking{false}, media{false}, guard{false}, sensor{false}, scan{false};
@@ -67,8 +67,6 @@ void StopPlayers() {
   auto &app = Application::GetInstance();
   if (app.GetMusic())
     app.GetMusic()->StopStreaming();
-  if (app.GetRadio())
-    app.GetRadio()->Stop();
 }
 std::string Encode(const std::string &s) {
   static const char h[] = "0123456789ABCDEF";
@@ -112,7 +110,7 @@ void Control(void *) {
         TeoFace::State(TeoFace::Music);
         Msg("Đã xuất PCM tới I2S; chưa xác nhận âm thanh vật lý");
       }
-      if (a == "music" || a == "next" || a == "radio" || a == "url" ||
+      if (a == "music" || a == "next" || a == "url" ||
           a == "mp3_url") {
         if (halted) {
           ESP_LOGW("TeoFull", "Media rejected during emergency stop");
@@ -168,21 +166,6 @@ void Control(void *) {
         if (!ok) {
           TeoFull::MediaFailure("Tìm/tải MP3 không thành công; chưa phát PCM");
         }
-      } else if (a == "radio") {
-        StopPlayers();
-        app.GetAudioService().ClearMediaPcm();
-        media = true;
-        paused = false;
-        played = 0;
-        requested_at = Now();
-        {
-          std::lock_guard<std::mutex> l(mu);
-          title = v;
-        }
-        bool ok = app.GetRadio() && app.GetRadio()->PlayStation(v);
-        if (!ok) {
-          TeoFull::MediaFailure("Đài/HTTP không khả dụng; chưa phát PCM");
-        }
       } else if (a == "url" || a == "mp3_url") {
         StopPlayers();
         app.GetAudioService().ClearMediaPcm();
@@ -198,12 +181,9 @@ void Control(void *) {
           std::lock_guard<std::mutex> l(mu);
           title = "URL audio";
         }
-        bool mp3 = a == "mp3_url" || v.find(".mp3") != std::string::npos;
-        bool ok =
-            mp3 ? (app.GetMusic() && app.GetMusic()->StartStreaming(v))
-                : (app.GetRadio() && app.GetRadio()->PlayUrl(v, "URL AAC"));
+        bool ok = app.GetMusic() && app.GetMusic()->StartStreaming(v);
         if (!ok) {
-          TeoFull::MediaFailure("Không mở được MP3/AAC HTTPS; cần URL audio trực tiếp");
+          TeoFull::MediaFailure("Không mở được MP3 HTTPS; cần URL audio trực tiếp");
         }
       } else if (a == "scan") {
         if (sensor && TeoMotor::Idle()) {
@@ -213,8 +193,7 @@ void Control(void *) {
           Msg("Cần bật cảm biến và dừng motor trước khi quét");
       }
       if (media && played && Now() - last_pcm > 1000 &&
-          !(app.GetMusic() && app.GetMusic()->IsPlaying()) &&
-          !(app.GetRadio() && app.GetRadio()->IsPlaying())) {
+          !(app.GetMusic() && app.GetMusic()->IsPlaying())) {
         media = false;
         StopPlayers();
         app.GetAudioService().ClearMediaPcm();
@@ -332,7 +311,14 @@ void Console(void *) {
           (direction != 'F' && direction != 'R') ||
           !TeoMotor::StartSerialDiagnostic(side != 'R', side != 'L',
                                            direction == 'R', duty, test_hz, duration))
-        ESP_LOGW("TeoMotor", "Serial: TEO_MOTOR_TEST L/R/B 1..40 [500/1000/5000/15000 [F/R [1..10000ms]]]");
+        ESP_LOGW("TeoMotor", "Serial: TEO_MOTOR_TEST L/R/B 1..100 [500/1000/5000/15000 [F/R [1..10000ms]]]");
+      continue;
+    }
+    if (!strcmp(line, "TEO_SERVO_REVERSE 0") || !strcmp(line, "TEO_SERVO_REVERSE 1")) {
+      if (TeoMotor::Idle()) {
+        reverse_scan = line[strlen(line) - 1] == '1';
+        ESP_LOGI("TeoAvoid", "servo scan reverse=%d", int(reverse_scan.load()));
+      }
       continue;
     }
     if (!strcmp(line, "TEO_MOTOR_STOP")) {
@@ -409,8 +395,7 @@ void Hardware(void *) {
         gpio_set_level(GPIO_NUM_39, 0);
         trigger = now;
       }
-      if (guard && !TeoFull::MotionAllowed())
-        TeoMotor::Stop();
+
       if (!scan) {
         scan_step = 0;
         turn = 0;
@@ -429,6 +414,12 @@ void Hardware(void *) {
         }
       }
     }
+    const auto next_angle = TeoMotor::RangeTick(distance, angle, measured, servo_at, guard,
+                                                  !button_down && !halted && !TeoFull::MediaActive(),
+                                                  reverse_scan ? 30 : 150,
+                                                  reverse_scan ? 150 : 30);
+    if (next_angle >= 0 && next_angle != angle && !Servo(next_angle))
+      TeoMotor::Stop();
     // Conversation status is owned by Application. Do not overwrite the shared
     // TFT status bar.
     vTaskDelay(pdMS_TO_TICKS(5));
@@ -473,6 +464,10 @@ void Init() {
   servo_ready = ledc_timer_config(&t) == ESP_OK &&
                 ledc_channel_config(&ch) ==
                     ESP_OK; // no pulse/movement until explicit command
+  // Manual starts with front ranging armed. Motor remains idle at boot.
+  guard = true;
+  if (servo_ready && Servo(90) && gpio_intr_enable(GPIO_NUM_40) == ESP_OK)
+    sensor = true;
   if (xTaskCreate(Hardware, "teo_button_range", 4096, nullptr, 5, nullptr) !=
       pdPASS)
     ESP_LOGE("TeoFull", "Button task unavailable");
@@ -580,13 +575,33 @@ std::string Status() {
 }
 void Observe(const std::string &text) {
   auto s = teo::Normalize(text);
-  if (s == "mở vov1" || s == "phát vov1" || s == "mở radio vov1")
-    Request("radio", "VOV1");
-  else if (s == "mở vov2" || s == "phát vov2" || s == "mở radio vov2")
-    Request("radio", "VOV2");
-  else if (s == "mở vov3" || s == "phát vov3" || s == "mở radio vov3")
-    Request("radio", "VOV3");
-  else if (s == "dừng nhạc" || s == "tắt nhạc" || s == "dừng radio")
+  if ((s == "bật chế độ tự động né vật cản" || s == "bat che do tu dong ne vat can") &&
+      TeoMotor::AutoEnabled()) {
+    gpio_intr_enable(GPIO_NUM_40);
+    sensor = true;
+    guard = true;
+    scan = false;
+    Servo(90);
+    Msg("AUTO_AVOID đã bật. Nói tự động di chuyển để bắt đầu");
+    return;
+  }
+  if (s == "quét bên trái" || s == "quet ben trai") {
+    if (TeoMotor::Idle()) Servo(reverse_scan ? 30 : 150);
+    return;
+  }
+  if (s == "quét bên phải" || s == "quet ben phai") {
+    if (TeoMotor::Idle()) Servo(reverse_scan ? 150 : 30);
+    return;
+  }
+  if (s == "kiểm tra vật cản" || s == "khoảng cách phía trước bao nhiêu?") {
+    TeoFace::Priority(Status().c_str(), 5000);
+    return;
+  }
+  if (s == "mở nhạc soundcloud" || s == "phát nhạc soundcloud") {
+    TeoFace::Priority("SoundCloud cần kết nối API hợp lệ", 5000);
+    return;
+  }
+  if (s == "dừng nhạc" || s == "tắt nhạc")
     Request("stop");
   else if (s == "tạm dừng nhạc")
     Request("pause");
@@ -675,7 +690,7 @@ void RegisterTools() {
             });
   m.AddTool("self.servo.move",
             "Quay SG90 GPIO21; cần nguồn5V riêng và GND chung, góc30–150. "
-            "Không tự quay lúc boot.",
+            "Servo về giữa khi arm cảm biến.",
             PropertyList({Property("angle", kPropertyTypeInteger, 30, 150)}),
             [](const PropertyList &p) -> ReturnValue {
               if (!TeoMotor::Idle())
@@ -686,14 +701,14 @@ void RegisterTools() {
               return std::string("Đã xuất PWM servo, chưa có phản hồi vị trí");
             });
   m.AddTool("self.sensor.enable",
-            "Bật/tắt HC-SR04 TRIG39 ECHO40 qua chia áp. Bật thì dừng khi <25cm "
-            "hoặc mất tín hiệu; không tự lái.",
+            "Bật/tắt HC-SR04 TRIG39 ECHO40 qua chia áp. Ngưỡng tiến thử nghiệm 25/40/60cm "
+            "và dừng khi mất tín hiệu.",
             PropertyList({Property("enabled", kPropertyTypeBoolean)}),
             [](const PropertyList &p) -> ReturnValue {
               bool on = p["enabled"].value<bool>();
               TeoMotor::Stop();
               sensor = on;
-              guard = on;
+              guard = true;
               distance = -1;
               measured = 0;
               pulse = 0;

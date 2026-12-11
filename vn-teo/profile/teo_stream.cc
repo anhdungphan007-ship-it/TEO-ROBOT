@@ -1,10 +1,7 @@
 #include "teo_stream.h"
 #include "teo_http_policy.h"
-#include "teo_stream_policy.h"
 #include <climits>
 #include <cstring>
-#include <deque>
-#include <memory>
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
 #include <esp_http_client.h>
@@ -151,15 +148,6 @@ struct Http {
   }
 };
 
-std::string Resolve(const std::string &base, const std::string &child) {
-  if (child.rfind("https://", 0) == 0)
-    return child;
-  if (child.empty() || child.find("://") != std::string::npos)
-    throw std::runtime_error("HLS URL không hợp lệ");
-  if (child[0] == '/')
-    return base.substr(0, base.find('/', 8)) + child;
-  return base.substr(0, base.rfind('/') + 1) + child;
-}
 } // namespace
 namespace TeoStream {
 std::string Text(const std::string &url, size_t limit) {
@@ -200,85 +188,6 @@ bool Bytes(const std::string &url,
     }
     if (!sink(b, n))
       return false;
-  }
-  return false;
-}
-bool Hls(const std::string &source,
-         const std::function<bool(const uint8_t *, size_t)> &sink,
-         const std::function<bool()> &active) {
-  std::string url = source;
-  std::deque<std::string> seen;
-  teo_stream::TsAac demux;
-  unsigned depth = 0;
-  constexpr size_t read_size = 2048;
-  std::unique_ptr<uint8_t, decltype(&heap_caps_free)> read_buffer(
-      static_cast<uint8_t*>(heap_caps_malloc(read_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
-      heap_caps_free);
-  if (!read_buffer)
-    throw std::runtime_error("Thiếu PSRAM cho bộ đệm HLS");
-  while (active()) {
-    auto list = Text(url, 16384);
-    if (list.rfind("#EXTM3U", 0) != 0)
-      throw std::runtime_error("Nguồn không phải HLS");
-    if (list.find("#EXT-X-KEY:") != std::string::npos &&
-        list.find("METHOD=NONE") == std::string::npos)
-      throw std::runtime_error("HLS mã hóa không hỗ trợ");
-    std::istringstream in(list);
-    std::string line;
-    bool nested = false, added = false;
-    while (active() && std::getline(in, line)) {
-      if (!line.empty() && line.back() == '\r')
-        line.pop_back();
-      if (line.empty() || line[0] == '#')
-        continue;
-      auto segment = Resolve(url, line);
-      if (segment.find(".m3u8") != std::string::npos) {
-        if (++depth > 3)
-          throw std::runtime_error("HLS quá nhiều tầng");
-        url = segment;
-        nested = true;
-        break;
-      }
-      if (std::find(seen.begin(), seen.end(), segment) != seen.end())
-        continue;
-      Http h(segment, "");
-      if (!h.Ok())
-        throw std::runtime_error("Không tải được đoạn HLS");
-      teo_stream::Id3Aac adts;
-      auto* b = read_buffer.get();
-      bool first = true, ts = false;
-      size_t total = 0;
-      while (active()) {
-        int n = h.Read(reinterpret_cast<char *>(b), read_size);
-        if (n < 0)
-          throw std::runtime_error("HLS bị mất mạng");
-        if (!n)
-          break;
-        if ((total += n) > 2097152)
-          throw std::runtime_error("Đoạn HLS quá lớn");
-        if (first) {
-          ts = b[0] == 0x47;
-          first = false;
-        }
-        if (ts) {
-          if (!demux.Feed(b, n, sink))
-            return false;
-        } else if (!adts.Feed(b, n, sink))
-          return false;
-      }
-      if (active() && !h.Complete())
-        throw std::runtime_error("Đoạn HLS bị cắt giữa chừng");
-      seen.push_back(segment);
-      if (seen.size() > 16)
-        seen.pop_front();
-      added = true;
-    }
-    if (nested)
-      continue;
-    if (list.find("#EXT-X-ENDLIST") != std::string::npos)
-      return true;
-    if (!added)
-      vTaskDelay(pdMS_TO_TICKS(500));
   }
   return false;
 }

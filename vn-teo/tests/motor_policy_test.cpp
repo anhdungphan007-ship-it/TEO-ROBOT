@@ -11,7 +11,7 @@ int main(){
  assert(Parse("Tèo ơi, tiến lên nhé.").action==Action::Forward);
  assert(Parse("Tiến hai giây").ms==2000);assert(Parse("Lùi lại").action==Action::Backward);
  CommandAt(e,"tiến lên",2000);auto ticket=e.generation;assert(e.Execute(ticket,2050));assert(!e.Execute(ticket,2051));
- e.Tick(2060);assert(e.left==2&&e.right==2);for(int t=2070;t<2250;t+=10)e.Tick(t);assert(e.left==25&&e.right==25);
+ e.Tick(2060);assert(e.left==2&&e.right==2);for(int t=2070;t<2250;t+=10)e.Tick(t);assert(e.left==38&&e.right==38);
  e.Tick(2250);assert(!e.Moving()&&e.left==0&&e.right==0);
  CommandAt(e,"lùi lại",2260);assert(e.Execute(e.generation,2290));e.Tick(2399);assert(e.left==0);e.Tick(2400);assert(e.left==-2);
  CommandAt(e,"tiến ba giây",2410);assert(!e.Execute(e.generation,2431));assert(e.deadline==2490); // never extends a running command
@@ -26,10 +26,10 @@ int main(){
  e.fault=true;e.Tick(16050);assert(!e.Moving()&&e.left==0);e.fault=false;
  e.trim_left=50;e.invert_right=true;
  CommandAt(e,"đặt tốc độ 40%",18000);assert(e.Execute(e.generation,18021));
- CommandAt(e,"đi nhanh hơn",18100);assert(e.Execute(e.generation,18121));assert(e.speed==40);
- CommandAt(e,"tiến lên",18200);assert(e.Execute(e.generation,18221));assert(e.target_left==20&&e.target_right==-40);
+ CommandAt(e,"đi nhanh hơn",18100);assert(e.Execute(e.generation,18121));assert(e.speed==75);
+ CommandAt(e,"tiến lên",18200);assert(e.Execute(e.generation,18221));assert(e.target_left==37&&e.target_right==-75);
  for(int i=0;i<50;i++){e.Tick(18230+i);}
- assert(abs(e.left)<=40&&abs(e.right)<=40);
+ assert(abs(e.left)<=40&&abs(e.right)<=75);
  e.Stop(18300);assert(!e.Moving());
  e.inhibited=true;CommandAt(e,"tiến lên",18400);assert(!e.Execute(e.generation,18421));e.inhibited=false;
  e.Listen(false,19000);e.Vad(21000);assert(!e.Stt("tiến lên",21020));

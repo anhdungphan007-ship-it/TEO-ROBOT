@@ -9,6 +9,9 @@ void EndMaintenance(int owner);
 void RegisterTools();
 void Session(bool open);
 void Stop();
+int RangeTick(int cm, int angle, int64_t measured_at, int64_t servo_at,
+              bool guard, bool common_safe, int left_angle, int right_angle);
+bool AutoEnabled();
 bool StartSerialDiagnostic(bool left_motor, int duty, int hz = 500);
 bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse, int duty, int hz, int duration_ms = 500);
 void Listen(bool enabled);

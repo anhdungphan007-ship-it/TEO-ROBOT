@@ -7,6 +7,7 @@
 #include "mcp_server.h"
 #include "settings.h"
 #include "teo_motor_policy.h"
+#include "teo_avoid.h"
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <esp_event.h>
@@ -128,7 +129,7 @@ std::string StatusLocked() {
       (last_reject[0] ? last_reject : state), engine.left, engine.right,
       static_cast<long long>(engine.deadline == INT64_MAX ? -1 : std::max<int64_t>(0, engine.deadline - Now())),
       engine.speed);
-  return std::string(b) + "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
+  return std::string(b) + (engine.auto_enabled ? "\nAUTO_AVOID" : "\nMANUAL") + "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
          " ms; " + last_run_stop;
 }
 } // namespace
@@ -226,6 +227,68 @@ void Session(bool open) {
   if (ready)
     Write();
 }
+bool AutoEnabled() {
+  std::lock_guard<std::mutex> lock(mu);
+  return engine.auto_enabled;
+}
+int RangeTick(int cm, int angle, int64_t measured_at, int64_t servo_at,
+              bool guard, bool common_safe, int left_angle, int right_angle) {
+  std::lock_guard<std::mutex> lock(mu);
+  static teo::Avoid avoid;
+  static uint64_t epoch = 0;
+  const auto now = Now();
+  if (epoch != engine.stop_epoch || !engine.Moving()) {
+    avoid = {};
+    epoch = engine.stop_epoch;
+  }
+  if (!engine.Moving()) return -1;
+  const auto stop = [&]() {
+    stop_reason = "obstacle / stale range / safety";
+    engine.Stop(now);
+    Write();
+    return 90;
+  };
+  if (!common_safe) return stop();
+  const auto threshold = teo::Avoid::Threshold(engine.speed);
+  const bool active = engine.auto_enabled && !engine.diagnostic &&
+                      engine.active_action == teo::Action::Forward;
+  if (!active) {
+    if ((guard || engine.auto_enabled) &&
+        (engine.active_action == teo::Action::Forward || engine.diagnostic) &&
+        (cm < threshold || now - measured_at > 350 ||
+         angle != 90 || measured_at < servo_at + 200))
+      return stop();
+    return -1;
+  }
+  const bool stopped = !engine.left && !engine.right;
+  const auto step = avoid.Tick(now, {cm, angle, measured_at, servo_at}, threshold,
+                               stopped, left_angle, right_angle);
+  using Step = teo::Avoid::Step;
+  if (step == Step::Stop) return stop();
+  if (step == Step::Forward) {
+    engine.auto_suspended = false;
+    engine.RefreshTargets();
+    return -1;
+  }
+  if (step == Step::Hold) return -1;
+  engine.auto_suspended = true;
+  int next = 90;
+  if (step == Step::TurnLeft || step == Step::TurnRight) {
+    const int sign = step == Step::TurnLeft ? -1 : 1;
+    engine.target_left = sign * (engine.invert_left ? -40 : 40) * engine.trim_left / 100;
+    engine.target_right = -sign * (engine.invert_right ? -40 : 40) * engine.trim_right / 100;
+    engine.dead_until = std::max(engine.dead_until, now + 150);
+    avoid.entered = now + 150;
+    next = -1;
+  } else {
+    engine.target_left = engine.target_right = 0;
+    if (step == Step::LookLeft || step == Step::AimLeft) next = left_angle;
+    if (step == Step::LookRight || step == Step::AimRight) next = right_angle;
+  }
+  ESP_LOGI("TeoAvoid", "step=%d range=%d left=%d right=%d threshold=%d PWM=%d",
+           int(step), cm, avoid.left, avoid.right, threshold, engine.speed);
+  return next;
+}
 void Stop() {
   std::lock_guard<std::mutex> lock(mu);
   if (engine.Moving())
@@ -295,7 +358,9 @@ void Stt(const std::string &text) {
     bool parsed = engine.Stt(text, now);
     bool allowed = true;
 #ifndef TEO_HOST_TEST
-    allowed = TeoFull::MotionAllowed();
+    allowed = engine.command.action == teo::Action::AutoDisable ||
+              engine.command.action == teo::Action::AutoEnable ||
+              TeoFull::MotionAllowed();
 #endif
     [[maybe_unused]] bool executed = false;
     if (parsed && engine.grant && allowed)
@@ -317,7 +382,7 @@ void Stt(const std::string &text) {
       stop_reason = "voice stop";
     if (executed || (parsed && engine.command.action == teo::Action::Stop))
       last_reject = "";
-    if (!allowed)
+    if (!allowed && !engine.auto_suspended)
       engine.Stop(now);
     if (ready)
       Write();
@@ -358,7 +423,7 @@ void RegisterTools() {
   auto &m = McpServer::GetInstance();
   m.AddTool("self.motor.execute",
             "Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay "
-            "trái/phải, nhanh/chậm hơn, tốc độ 0–40%, thời gian tối đa 10 giây. "
+            "trái/phải, nhanh/chậm hơn, tốc độ 1/2/3 (40/75/100%), thời gian tối đa 10 giây. "
             "Lệnh motor đã được xử lý trực tiếp từ STT mới; tool chỉ đọc xác "
             "nhận PWM thực, tránh quyền MCP bị hết hạn khi AI nói; không tự "
             "suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",

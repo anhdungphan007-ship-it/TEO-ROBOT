@@ -6,7 +6,7 @@
 #include <vector>
 int main() {
   teo::Engine diagnostic;
-  assert(!diagnostic.StartDiagnostic(true, 41, 1000));
+  assert(!diagnostic.StartDiagnostic(true, 101, 1000));
   assert(diagnostic.StartDiagnostic(true, 40, 1000));
   assert(!diagnostic.StartDiagnostic(false, 20, 1000));
   diagnostic.Tick(1000);
@@ -33,7 +33,7 @@ int main() {
   assert(teo::Parse("Dừng khẩn cấp").action == teo::Action::Stop);
   assert(teo::Parse("Chạy ở tốc độ 50%").speed == 50);
   teo::Engine extended;
-  assert(!extended.StartDiagnostic(true, true, false, 50, 1000, 5000));
+  assert(!extended.StartDiagnostic(true, true, false, 100, 1000, 5001));
   assert(!extended.StartDiagnostic(true, true, false, 40, 1000, 10001));
   assert(extended.StartDiagnostic(true, true, false, 40, 1000, 5000));
   extended.Tick(5999);
