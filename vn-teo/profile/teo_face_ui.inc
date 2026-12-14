@@ -99,7 +99,7 @@ void LcdDisplay::TeoTickFace() {
       !strcmp(m.reason,"LEDC error") || !strcmp(m.reason,"mat_echo_hoac_du_lieu_cu") ||
       !strcmp(m.reason,"vat_can_phia_truoc") || v.mode == Error,
       m.mode == NavMode::Auto || m.mode == NavMode::Scan || m.mode == NavMode::Avoid,
-      speech, v.mode == Music, m.mode == NavMode::Sleep);
+      speech, v.mode == TeoFace::Music, m.mode == NavMode::Sleep);
     if (teo_page_ != page) {
       teo_page_ = page;
       teo_ui_at_ = 0;
@@ -210,7 +210,7 @@ void LcdDisplay::TeoTickFace() {
       const bool wifi=esp_wifi_sta_get_ap_info(&ap)==ESP_OK;
       char bar[72];
       snprintf(bar,sizeof(bar),"%s %s %s %s",
-        wifi?"WiFi":"--",m.online?"AI":"OFF",v.mode==Listening?"MIC":v.mode==Speaking||v.mode==Music?"LOA":"--",
+        wifi?"WiFi":"--",m.online?"AI":"OFF",v.mode==Listening?"MIC":v.mode==Speaking||v.mode==TeoFace::Music?"LOA":"--",
         m.mode==NavMode::Auto?"AUTO":m.mode==NavMode::Manual?"MAN":"");
       if (strcmp(lv_label_get_text(teo_bar_),bar)) lv_label_set_text(teo_bar_,bar);
     }
