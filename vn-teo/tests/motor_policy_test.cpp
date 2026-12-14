@@ -1,9 +1,28 @@
 #include "../profile/teo_motor_policy.h"
+#include "../profile/teo_nav_policy.h"
+#include "../profile/teo_display_policy.h"
 #include <cassert>
 #include <iostream>
 using namespace teo;
 static void CommandAt(Engine& e,const char* text,int64_t t){e.Vad(t);assert(e.Stt(text,t+20));}
 int main(){
+ const ServoConfig cfg{10,170,1000,2000};
+ assert(cfg.Valid() && cfg.Sector(0)==170 && cfg.Sector(4)==90 && cfg.Sector(8)==10);
+ assert(cfg.Pulse(90)==1500);
+ assert(SafeDuty({60,1000},1250,100)==100);
+ assert(SafeDuty({60,1000},1261,100)==0);
+ assert(SafeDuty({-1,1000},1000,100)==0 && SafeDuty({27,1000},1000,100)==40);
+ Sweep zones; zones.samples[2]={80,1000}; assert(zones.Choose(1100,35,4)==-1);
+ zones.samples[3]={65,1000}; assert(zones.Choose(1100,35,4)>0);
+ assert(zones.Choose(7600,35,4)==-1);
+ assert(Parse("Bốn bánh chạy 30 giây").ms==30000);
+ assert(Parse("Chạy 60 phần trăm").speed==60);
+ assert(Parse("Chạy ở tốc độ 80 phần trăm").speed==80);
+ assert(Parse("Tự hành đi").action==Action::Auto);
+ assert(Parse("Tự hành đi?").action==Action::None);
+ assert(TeoFace::Pick(TeoFace::Motor,true,true,true,true,false)==TeoFace::Warning);
+ assert(TeoFace::Pick(TeoFace::Motor,false,true,true,false,false)==TeoFace::Radar);
+ static_assert(sizeof(TeoFace::shapes)/sizeof(TeoFace::Shape)==18);
  Engine e;assert(e.left==0&&e.right==0&&!e.Moving());assert(!e.Execute(e.generation,0));
  e.Session(true,0);e.Listen(true,0);
  assert(!e.Stt("tiến lên",500));e.Vad(100);assert(!e.Stt("tiến lên",2000));
@@ -13,6 +32,8 @@ int main(){
  assert(Parse("tiến 65 giây").ms==65000);
  assert(Parse("Turn left for 15 seconds").ms==15000);
  assert(Parse("tiến lên").ms==-1 && Parse("lùi liên tục").ms==-1);
+ assert(e.armed);
+ assert(e.Stt("lock motor",1890));
  CommandAt(e,"tiến lên",1900);assert(!e.Execute(e.generation,1921));
  CommandAt(e,"Mở khóa động cơ",1940);assert(!e.Execute(e.generation,1961,false));
  CommandAt(e,"Unlock motor",1970);assert(e.Execute(e.generation,1991));assert(!e.Moving());
@@ -39,7 +60,7 @@ int main(){
  auto deadline=e.deadline;
  CommandAt(e,"tốc độ 3",18290);assert(e.Execute(e.generation,18311));assert(e.deadline==deadline && e.target_right==-100);
  e.Tick(50000);assert(e.Moving());
- assert(e.Stt("Emergency stop",50100));assert(e.emergency&&!e.armed&&!e.Moving());
+ assert(e.Stt("Emergency stop",50100));assert(e.emergency&&!e.Moving());
  CommandAt(e,"unlock motor",50200);assert(!e.Execute(e.generation,50221));
  e.emergency=false;
  e.Stop(50300);assert(!e.Moving());

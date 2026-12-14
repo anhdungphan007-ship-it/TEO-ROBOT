@@ -1,3 +1,5 @@
-# RAM changes in 1.2.0
+# Kiểm tra RAM v1.2.4
 
-The HLS 2048-byte read buffer moved to a bounded, checked PSRAM allocation. It is reused across segments and released when playback stops or fails. Existing HTTP URL buffers and compressed chunks already use PSRAM. The new media converter avoids the previous resampler handle/workspace and the input PCM copy. The output PCM queue is still bounded. No blanket TLS, stack, DMA or LVGL migration was applied. No new ESP32 runtime RAM gain has been measured.
+Không đổi AFE, I2S, Opus, bộ đệm âm thanh, DMA và cấu hình phân vùng của v1.2.2. Một mảng chín mẫu có thể chép thành snapshot giá trị. TFT tạo widget một lần, dùng lại draw buffer cũ, cập nhật theo trạng thái từ 80 ms đến 1 s. Không có framebuffer thứ hai hoặc task hiệu ứng mới.
+
+BUILD-REPORT so sánh APP BIN và SRAM tĩnh .dram0.data + .dram0.bss. Size-components, size-files và MAP cho biết các phân vùng/linker. Dùng TEO_MEMORY trên cùng robot để đo heap nội free/min/largest, PSRAM free/min và stack high-water cùng điều kiện. Đo trước/sau hội thoại, quét, HLS và phát/dừng lặp. Chưa có phép đo runtime hoặc chi phí đỉnh từng nhóm.

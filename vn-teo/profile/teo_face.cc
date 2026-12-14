@@ -8,8 +8,10 @@ namespace {
 std::mutex mu;
 char priority_text[512] = {};
 int64_t priority_until = 0;
-TeoFace::View v = {"TÈO v1.1.5", 1, TeoFace::Idle, 0, 0, 0};
-std::atomic<int> level{0};
+TeoFace::View v = {"TÈO v1.2.4", 1, TeoFace::Idle, 0, 0, 0};
+std::atomic<int> level{0}, eye_color{-1}, eye_look{0};
+std::atomic<TeoFace::Page> page{TeoFace::Auto};
+std::atomic<unsigned> display_stats{0};
 std::atomic<int64_t> pcm_at{0};
 } // namespace
 namespace TeoFace {
@@ -48,15 +50,37 @@ void State(Mode m) {
   std::lock_guard<std::mutex> l(mu);
   v.mode = m;
 }
+bool Select(const char *text) {
+  const char *names[] = {"auto","face","radar","motor","clock","music","system","warning","sleep"};
+  for (int i = 0; i < 9; ++i)
+    if (!strcmp(names[i], text)) { page = static_cast<Page>(i); return true; }
+  return false;
+}
+Page Selection() { return page; }
+int EyeColor() { return eye_color; }
+int EyeLook() { return eye_look; }
+void PublishDisplay(int current, unsigned fps) { display_stats = (fps << 8) | current; }
+unsigned DisplayValue() { return display_stats; }
+bool Style(const char *a) {
+  if (!strcmp(a,"blue")) eye_color = 0x29d9ed;
+  else if (!strcmp(a,"red")) eye_color = 0xf87171;
+  else if (!strcmp(a,"yellow")) eye_color = 0xfacc15;
+  else if (!strcmp(a,"left")) eye_look = -6;
+  else if (!strcmp(a,"right")) eye_look = 6;
+  else if (!strcmp(a,"center")) eye_look = 0;
+  else {
+    const char *names[] = {"neutral","happy","laugh","sad","angry","surprised",
+      "confused","thinking","listening","speaking","sleepy","sleep","wink",
+      "playful","excited","worried","warning","love"};
+    for (int i=0;i<18;++i) if (!strcmp(names[i],a)) {
+      std::lock_guard<std::mutex> l(mu); v.emotion=i; return true;
+    }
+    return false;
+  }
+  return true;
+}
 void Emotion(const char *s) {
-  if (!s)
-    return;
-  std::lock_guard<std::mutex> l(mu);
-  v.emotion = strstr(s, "happy") || strstr(s, "laugh") ? 1
-              : strstr(s, "sad") || strstr(s, "cry")   ? 2
-              : strstr(s, "angry")                     ? 3
-              : strstr(s, "sleep")                     ? 4
-                                                       : 0;
+  if (s && !Style(s)) Style("neutral");
 }
 void Pcm(const int16_t *data, size_t n) noexcept {
   level = teo_media::Envelope(data, n);

@@ -78,3 +78,11 @@ subprocess.run([sys.executable,str(root/"scripts/upgrade_v116.py"),str(vn)],chec
 subprocess.run([sys.executable,str(root/"scripts/usb_only.py"),str(vn)],check=True)
 
 subprocess.run([sys.executable,str(root/"scripts/upgrade_v120.py"),str(vn)],check=True)
+
+# Keep AAC/HLS decoder and media sources. Remove only radio tool registration.
+mcp = vn / 'main/mcp_server.cc'
+code = mcp.read_text()
+start = code.index('    auto radio = Application::GetInstance().GetRadio();')
+end = code.index('#ifdef CONFIG_SD_CARD_ENABLE', start)
+assert 'self.radio.' in code[start:end]
+mcp.write_text(code[:start] + code[end:])

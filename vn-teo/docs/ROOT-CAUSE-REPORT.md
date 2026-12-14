@@ -23,3 +23,11 @@ The AFE callback could previously block the fetch task for 250 ms while MIC feed
 Ở v1.2.0, `allowed=0` lấy trực tiếp từ `MotionAllowed()`, vốn gộp nút GPIO38, latch dừng vật lý, media, góc servo khi bật bảo vệ, độ mới mẫu và ngưỡng khoảng cách. Log rút gọn không đủ xác định điều kiện con nào xảy ra. Trong vòng đọc cảm biến, bảo vệ còn gọi Stop ngay cả khi motor đã đứng, làm mất quyền của lượt STT đang hình thành. Bản Testing đọc bảo vệ từ timer motor khi có chuyển động, và báo lý do riêng tại lúc xét lệnh.
 
 v1.2.0 chưa có lệnh mở khóa và parser chỉ nhận một bảng thời lượng cố định. v1.2.2 kiểm tra mở khóa sau xác thực lượt STT, trước kiểm tra khóa điều khiển. Lỗi PWM, bảo trì, mất phiên, latch dừng khẩn cấp và các liên động vật lý vẫn chặn. MCP xác nhận bằng trạng thái hiện tại và không tái phát lệnh chuyển động. Timer 10 ms giữ thời hạn, ramp và dead time.
+
+## v1.2.4
+
+v1.2.2 mặc định khóa thường và Session khóa lại. v1.2.4 mặc định sẵn sàng, ngắt phiên chỉ xóa lệnh và chuyển động. Khóa tay và chốt khẩn cấp tách riêng. Lệnh tốc độ áp vào bộ điều khiển qua STT, điều chỉnh PWM đang chạy và giữ deadline.
+
+v1.2.3 cố định lượt chạy 450 ms và duty 40%. v1.2.4 lên lịch đo riêng, cập nhật trước liên tục khi xe chạy, thực hiện từng phép đo bên hông luân phiên khi đứng yên. Tốc độ chỉnh được nhưng phần áp dụng bị giới hạn bởi khoảng cách và tuổi mẫu. Không có số đo vật lý để chứng minh chạy đồng thời quan sát góc lệch là an toàn.
+
+Khôi phục schema HLS/AAC và MP3 từ 4368f316. Bản này không chạy lightweight.py. Giữ thành phần AAC dùng chung, bỏ lệnh và tool radio. Cần xác minh nguồn HLS thực tế, tải tài nguyên và tính ổn định AFE trên robot.

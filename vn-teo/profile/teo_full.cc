@@ -25,20 +25,28 @@
 #include <esp_log.h>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
+#include <nvs.h>
+#include <esp_ota_ops.h>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
 namespace {
 std::atomic<bool> first_pcm{false}, exclusive_media{false};
 std::atomic<bool> button_down{false}, halted{false}, paused{false},
-    speaking{false}, media{false}, guard{false}, sensor{false}, scan{false};
+    speaking{false}, media{false}, guard{false}, sensor{false};
 std::atomic<int> distance{-1}, angle{90};
 std::atomic<int64_t> measured{0}, requested_at{0}, servo_at{0}, last_pcm{0};
 std::atomic<uint32_t> rise{0}, pulse{0};
 std::atomic<size_t> dac{0}, played{0};
 std::mutex mu;
 std::string action, value, message = "Chưa phát", title, query;
-bool servo_ready = false;
+bool servo_ready = false, echo_ready = false;
+std::atomic<bool> servo_fault{false};
+std::atomic<int> requested_sector{-1}, direct_angle{-1};
+std::atomic<uint64_t> sampled{0};
+std::mutex servo_lock;
+teo::ServoConfig calibration;
+
 unsigned page = 1;
 int64_t Now() { return esp_timer_get_time() / 1000; }
 void Msg(const std::string &s) {
@@ -53,15 +61,52 @@ void IRAM_ATTR Echo(void *) {
   else if (rise.load())
     pulse = now - rise.exchange(0);
 }
-bool Servo(int a) {
-  if (!servo_ready)
-    return false;
-  a = std::clamp(a, 30, 150);
-  angle = a;
+bool Servo(int degrees) {
+  std::lock_guard<std::mutex> lock(servo_lock);
+  if (!servo_ready || halted || button_down || servo_fault) return false;
+  degrees = std::clamp(degrees, calibration.low, calibration.high);
+  const int duty = calibration.Pulse(degrees) * 16383 / 20000;
+  sampled = 0;
+  measured = 0;
+  distance = -1;
+  pulse = 0;
+  rise = 0;
   servo_at = Now();
-  return ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4,
-                       teo_full::ServoDuty(a)) == ESP_OK &&
-         ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4) == ESP_OK;
+  if (ledc_set_duty_and_update(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4, duty, 0) != ESP_OK) {
+    servo_fault = true;
+    return false;
+  }
+  angle = degrees;
+  return true;
+}
+bool EnableSensor() {
+  if (!echo_ready || (sensor == false && gpio_intr_enable(GPIO_NUM_40) != ESP_OK))
+    return false;
+  guard = sensor = true;
+  return true;
+}
+bool LoadServo() {
+  nvs_handle_t handle;
+  if (nvs_open("teo_servo", NVS_READONLY, &handle) != ESP_OK) return false;
+  auto value = calibration;
+  size_t size = sizeof(value);
+  const auto rc = nvs_get_blob(handle, "geometry", &value, &size);
+  nvs_close(handle);
+  if (rc != ESP_OK || size != sizeof(value) || !value.Valid()) return false;
+  calibration = value;
+  return true;
+}
+bool SaveServo(teo::ServoConfig value) {
+  if (!value.Valid()) return false;
+  nvs_handle_t handle;
+  if (nvs_open("teo_servo", NVS_READWRITE, &handle) != ESP_OK) return false;
+  auto rc = nvs_set_blob(handle, "geometry", &value, sizeof(value));
+  if (rc == ESP_OK) rc = nvs_commit(handle);
+  nvs_close(handle);
+  if (rc != ESP_OK) return false;
+  std::lock_guard<std::mutex> lock(servo_lock);
+  calibration = value;
+  return true;
 }
 void StopPlayers() {
   auto &app = Application::GetInstance();
@@ -112,7 +157,7 @@ void Control(void *) {
         TeoFace::State(TeoFace::Music);
         Msg("Đã xuất PCM tới I2S; chưa xác nhận âm thanh vật lý");
       }
-      if (a == "music" || a == "next" || a == "radio" || a == "url" ||
+      if (a == "music" || a == "next" || a == "url" ||
           a == "mp3_url") {
         if (halted) {
           ESP_LOGW("TeoFull", "Media rejected during emergency stop");
@@ -168,21 +213,6 @@ void Control(void *) {
         if (!ok) {
           TeoFull::MediaFailure("Tìm/tải MP3 không thành công; chưa phát PCM");
         }
-      } else if (a == "radio") {
-        StopPlayers();
-        app.GetAudioService().ClearMediaPcm();
-        media = true;
-        paused = false;
-        played = 0;
-        requested_at = Now();
-        {
-          std::lock_guard<std::mutex> l(mu);
-          title = v;
-        }
-        bool ok = app.GetRadio() && app.GetRadio()->PlayStation(v);
-        if (!ok) {
-          TeoFull::MediaFailure("Đài/HTTP không khả dụng; chưa phát PCM");
-        }
       } else if (a == "url" || a == "mp3_url") {
         StopPlayers();
         app.GetAudioService().ClearMediaPcm();
@@ -205,12 +235,6 @@ void Control(void *) {
         if (!ok) {
           TeoFull::MediaFailure("Không mở được MP3/AAC HTTPS; cần URL audio trực tiếp");
         }
-      } else if (a == "scan") {
-        if (sensor && TeoMotor::Idle()) {
-          scan = true;
-          Servo(30);
-        } else
-          Msg("Cần bật cảm biến và dừng motor trước khi quét");
       }
       if (media && played && Now() - last_pcm > 1000 &&
           !(app.GetMusic() && app.GetMusic()->IsPlaying()) &&
@@ -275,6 +299,7 @@ void LogTasks() {
 }
 void Console(void *) {
   char line[512];
+  int64_t high_test_until = 0;
   for (;;) {
     if (!fgets(line, sizeof(line), stdin)) {
       clearerr(stdin);
@@ -282,6 +307,72 @@ void Console(void *) {
       continue;
     }
     line[strcspn(line, "\r\n")] = 0;
+    if (!strcmp(line, "TEO_MOTOR_HIGH_CONFIRM WHEELS_LIFTED")) {
+      high_test_until = Now() + 10000;
+      puts("Đã xác nhận một bài thử motor <=2 giây trong 10 giây.");
+      continue;
+    }
+    if (!strcmp(line, "TEO_MEMORY")) {
+      LogRam();
+      LogTasks();
+      const auto *app = esp_ota_get_running_partition();
+      ESP_LOGI("TeoRAM", "PSRAM_min=%u slot=%s offset=0x%lx slot_capacity=%lu",
+          unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)), app ? app->label : "?",
+          app ? (unsigned long)app->address : 0UL, app ? (unsigned long)app->size : 0UL);
+      continue;
+    }
+    if (!strcmp(line, "TEO_NAV_START") || !strcmp(line, "TEO_SERVO_SCAN")) {
+      puts(TeoMotor::StartNavigation(!strcmp(line, "TEO_SERVO_SCAN")) ? "Đã nhận" : "Từ chối do liên động");
+      continue;
+    }
+    if (!strcmp(line, "TEO_NAV_STOP") || !strcmp(line, "TEO_SERVO_STOP")) {
+      requested_sector = direct_angle = -1;
+      TeoMotor::Stop();
+      continue;
+    }
+    if (!strcmp(line, "TEO_NAV_STATUS") || !strcmp(line, "TEO_SCAN_STATUS") ||
+        !strcmp(line, "TEO_SENSOR_STATUS")) {
+      const auto v = TeoMotor::Snapshot();
+      ESP_LOGI("TeoNav", "mode=%d PWM=%d,%d set=%d angle_cmd=%d cm=%d age_ms=%lld direction=%d reason=%s",
+          int(v.mode), v.left, v.right, v.speed, angle.load(), distance.load(),
+          static_cast<long long>(Now() - measured.load()), v.choice, v.reason);
+      for (int k = 0; k < 9; ++k)
+        if (v.sweep.samples[k].at)
+          ESP_LOGI("TeoNav", "sector=%d cm=%d age_ms=%lld", k, v.sweep.samples[k].cm,
+                   static_cast<long long>(Now() - v.sweep.samples[k].at));
+      continue;
+    }
+    int deg, hi, low_us, high_us;
+    char excess;
+    if (!strcmp(line, "TEO_SERVO_CAL")) {
+      std::lock_guard<std::mutex> lock(servo_lock);
+      ESP_LOGI("TeoServo", "limits=%d/%d us=%d/%d", calibration.low, calibration.high,
+               calibration.min_us, calibration.max_us);
+      continue;
+    }
+    if (sscanf(line, "TEO_SERVO_CAL %d %d %d %d %c", &deg, &hi, &low_us, &high_us, &excess) == 4) {
+      const teo::ServoConfig value{deg, hi, low_us, high_us};
+      if (value.Valid() && TeoMotor::Idle() && !TeoFull::Interlock() && TeoMotor::BeginMaintenance(38)) {
+        puts(SaveServo(value) ? "Đã lưu NVS" : "Lỗi ghi NVS");
+        TeoMotor::EndMaintenance(38);
+      } else puts("Hiệu chỉnh từ chối");
+      continue;
+    }
+    if (sscanf(line, "TEO_SERVO_TEST %d %c", &deg, &excess) == 1) {
+      if (TeoMotor::Idle() && !TeoFull::Interlock() && deg >= 10 && deg <= 170) direct_angle = deg;
+      else puts("Servo: từ chối");
+      continue;
+    }
+    if (!strcmp(line, "TEO_DISPLAY_STATUS")) {
+      const auto value = TeoFace::DisplayValue();
+      ESP_LOGI("TeoDisplay", "page=%u redraw_cycles_per_second=%u", value & 255, value >> 8);
+      continue;
+    }
+    if (!strcmp(line, "TEO_DISPLAY_TEST")) { TeoFace::Select("system"); continue; }
+    if (!strncmp(line, "TEO_DISPLAY_MODE ", 17)) {
+      puts(TeoFace::Select(line + 17) ? "OK" : "Chế độ không hợp lệ");
+      continue;
+    }
     if (!strcmp(line, "TEO_RAM_STATUS") || !strcmp(line, "TEO_SYSTEM_STATUS")) {
       LogRam();
       if (!strcmp(line, "TEO_SYSTEM_STATUS"))
@@ -292,7 +383,10 @@ void Console(void *) {
       puts("HELP | TEO_HELP | TEO_MOTOR_STATUS | TEO_MOTOR_STOP");
       puts("TEO_MOTOR_TEST L/R/B 1..40 [500/1000/5000/15000 [F/R [1..10000ms]]]");
       puts("TEO_SYSTEM_STATUS | TEO_RAM_STATUS | TEO_TASK_STATUS | TEO_AUDIO_STATUS | TEO_MEDIA_STATUS");
-      puts("TEO_MIC_TEST | TEO_DAC_TEST 440/1000");
+      puts("TEO_MIC_TEST | TEO_DAC_TEST 440/1000 | TEO_MEMORY | TEO_DISPLAY_STATUS | TEO_DISPLAY_TEST | TEO_DISPLAY_MODE name");
+      puts("TEO_SERVO_TEST deg | TEO_SERVO_SCAN | TEO_SERVO_STOP | TEO_SERVO_CAL [min max min_us max_us]");
+      puts("TEO_NAV_START | TEO_NAV_STOP | TEO_NAV_STATUS | TEO_SCAN_STATUS | TEO_SENSOR_STATUS");
+      puts("TEO_MOTOR_HIGH_CONFIRM WHEELS_LIFTED");
       continue;
     }
     if (!strcmp(line, "TEO_TASK_STATUS")) { LogTasks(); continue; }
@@ -334,11 +428,13 @@ void Console(void *) {
       const bool without_duration = fields == 4 &&
           sscanf(line, "TEO_MOTOR_TEST %c %d %d %c %c",
                  &side, &duty, &test_hz, &direction, &trailing) == 4;
+      const bool high_confirmed = duty > 40 && high_test_until > Now();
+      if (duty > 40) high_test_until = 0;
       if ((!short_form && fields != 3 && !without_duration && fields != 5) ||
           (side != 'L' && side != 'R' && side != 'B') ||
           (direction != 'F' && direction != 'R') ||
           !TeoMotor::StartSerialDiagnostic(side != 'R', side != 'L',
-                                           direction == 'R', duty, test_hz, duration))
+                                           direction == 'R', duty, test_hz, duration, high_confirmed))
         ESP_LOGW("TeoMotor", "Serial: TEO_MOTOR_TEST L/R/B 1..40 [500/1000/5000/15000 [F/R [1..10000ms]]]");
       continue;
     }
@@ -367,8 +463,9 @@ void Hardware(void *) {
   teo_full::Button key;
   int64_t last_audio_tick = 0;
   bool raw_previous = false;
-  int64_t trigger = 0, turn = 0;
-  int scan_step = 0;
+  int64_t trigger = 0;
+  int sampling_sector = 4;
+  int previous_cm = -1;
   for (;;) {
     auto now = Now();
     if (now - last_audio_tick >= 1000) {
@@ -378,7 +475,7 @@ void Hardware(void *) {
     bool down = gpio_get_level(GPIO_NUM_38) == 0;
     button_down = down;
     if (down && !raw_previous) {
-      TeoMotor::Stop();
+      TeoMotor::PhysicalStop();
       paused = true;
     }
     raw_previous = down;
@@ -403,36 +500,38 @@ void Hardware(void *) {
       Application::GetInstance().Schedule(
           []() { Application::GetInstance().PauseForMaintenance(); });
     }
+    const int sector = requested_sector.exchange(-1);
+    const int direct = direct_angle.exchange(-1);
+    if (!down && !halted && sector >= 0) {
+      int degrees;
+      { std::lock_guard<std::mutex> lock(servo_lock); degrees = calibration.Sector(sector); }
+      if (!EnableSensor() || !Servo(degrees)) servo_fault = true;
+      sampling_sector = sector;
+      previous_cm = -1;
+    } else if (!down && !halted && direct >= 0 && TeoMotor::Idle()) {
+      Servo(direct);
+      sampling_sector = -1;
+      previous_cm = -1;
+    }
     if (sensor) {
       auto width = pulse.exchange(0);
-      if (width > 100 && width < 23500) {
-        distance = width / 58;
-        measured = now;
+      if (width >= 116 && width <= 23200 && trigger > servo_at + 220 && now - trigger < 45) {
+        const int cm = width / 58;
+        const int filtered = previous_cm < 0 ? cm : std::min(previous_cm, cm);
+        previous_cm = cm;
+        distance = filtered;
+        measured = trigger;
+        if (sampling_sector >= 0)
+          sampled = (static_cast<uint64_t>(trigger) << 16) |
+                    (static_cast<uint64_t>(sampling_sector) << 9) | static_cast<unsigned>(filtered);
       }
-      if (now - trigger >= 60) {
-        if (now - measured > 350)
-          distance = -1;
+      if (now - trigger >= 65) {
+        if (now - measured > 260) { distance = -1; previous_cm = -1; }
+        rise = 0;
         gpio_set_level(GPIO_NUM_39, 1);
         esp_rom_delay_us(10);
         gpio_set_level(GPIO_NUM_39, 0);
         trigger = now;
-      }
-      if (!scan) {
-        scan_step = 0;
-        turn = 0;
-      }
-      if (scan && turn == 0)
-        turn = now;
-      if (scan && now - turn >= 500) {
-        if (!TeoMotor::Idle()) {
-          scan = false;
-        } else {
-          scan_step++;
-          Servo(scan_step == 1 ? 90 : scan_step == 2 ? 150 : 90);
-          if (scan_step >= 3)
-            scan = false;
-          turn = now;
-        }
       }
     }
     // Conversation status is owned by Application. Do not overwrite the shared
@@ -461,8 +560,9 @@ void Init() {
   c.pull_down_en = GPIO_PULLDOWN_ENABLE;
   gpio_config(&c);
   auto e = gpio_install_isr_service(0);
-  if (e == ESP_OK || e == ESP_ERR_INVALID_STATE)
-    gpio_isr_handler_add(GPIO_NUM_40, Echo, nullptr);
+  echo_ready = (e == ESP_OK || e == ESP_ERR_INVALID_STATE) &&
+               gpio_isr_handler_add(GPIO_NUM_40, Echo, nullptr) == ESP_OK;
+  LoadServo();
   gpio_intr_disable(GPIO_NUM_40);
   ledc_timer_config_t t = {};
   t.speed_mode = LEDC_LOW_SPEED_MODE;
@@ -513,16 +613,40 @@ bool PauseConversation() {
 bool MediaReady() {
   return media && !paused && !speaking && !halted;
 }
-const char *MotionBlock() {
-  if (button_down) return "nut_vat_ly_dang_nhan";
+const char *Interlock() {
+  if (button_down || gpio_get_level(GPIO_NUM_38) == 0) return "nut_vat_ly_dang_nhan";
   if (halted) return "dung_khan_cap_vat_ly";
   if (MediaActive()) return "dang_phat_nhac";
+  return nullptr;
+}
+bool SensorFault() { return !servo_ready || !echo_ready || servo_fault; }
+bool Point(int sector) {
+  if (sector < 0 || sector > 8 || Interlock() || SensorFault()) return false;
+  sampled = 0;
+  requested_sector = sector;
+  return true;
+}
+teo::EchoSample RangeAt(int sector) {
+  const auto reading = sampled.load();
+  if ((reading >> 9 & 15) != static_cast<unsigned>(sector)) return {};
+  return {static_cast<int>(reading & 511), static_cast<int64_t>(reading >> 16)};
+}
+int ServoAngle() { return angle; }
+MusicView MusicSnapshot() {
+  std::lock_guard<std::mutex> lock(mu);
+  MusicView view{{}, media.load(), paused.load(), played.load() > 0};
+  size_t length = std::min(title.size(), sizeof(view.title)-1);
+  while (length && (static_cast<unsigned char>(title[length]) & 0xc0) == 0x80)
+    --length;
+  memcpy(view.title, title.data(), length);
+  return view;
+}
+const char *MotionBlock() {
+  if (auto reason = Interlock()) return reason;
   if (!guard) return nullptr;
-  if (!sensor || scan || angle != 90 || measured <= servo_at + 200 ||
-      distance < 0 || Now() - measured > 350)
-    return "cam_bien_chua_san_sang";
-  if (!teo_full::SafeRange(distance, Now() - measured, true))
-    return "vat_can_hoac_khoang_cach_khong_hop_le";
+  const auto r = RangeAt(4);
+  if (!r.Fresh(Now())) return "cam_bien_chua_san_sang";
+  if (r.cm < teo::Clearance(40)) return "vat_can_phia_truoc";
   return nullptr;
 }
 bool MotionAllowed() { return MotionBlock() == nullptr; }
@@ -594,13 +718,7 @@ std::string Status() {
 }
 void Observe(const std::string &text) {
   auto s = teo::Normalize(text);
-  if (s == "mở vov1" || s == "phát vov1" || s == "mở radio vov1")
-    Request("radio", "VOV1");
-  else if (s == "mở vov2" || s == "phát vov2" || s == "mở radio vov2")
-    Request("radio", "VOV2");
-  else if (s == "mở vov3" || s == "phát vov3" || s == "mở radio vov3")
-    Request("radio", "VOV3");
-  else if (s == "dừng nhạc" || s == "tắt nhạc" || s == "dừng radio")
+  if (s == "dừng nhạc" || s == "tắt nhạc")
     Request("stop");
   else if (s == "tạm dừng nhạc")
     Request("pause");
@@ -608,16 +726,20 @@ void Observe(const std::string &text) {
     Request("resume");
   else if (s == "bài tiếp theo")
     Request("next");
-  else if (s == "servo quay trái") {
-    if (TeoMotor::Idle())
-      Servo(30);
-  } else if (s == "servo quay phải") {
-    if (TeoMotor::Idle())
-      Servo(150);
-  } else if (s == "servo về giữa") {
-    if (TeoMotor::Idle())
-      Servo(90);
+  else if (TeoMotor::Idle() && !Interlock()) {
+    if (s == "servo quay trái" || s == "nhìn sang trái" || s == "quay đầu trái") direct_angle = 170;
+    else if (s == "servo quay phải" || s == "nhìn sang phải" || s == "quay đầu phải") direct_angle = 10;
+    else if (s == "servo về giữa" || s == "nhìn thẳng") direct_angle = 90;
+    else {
+      int degrees;
+      char extra;
+      if (sscanf(s.c_str(), "servo quay %d độ %c", &degrees, &extra) == 1 &&
+          s == "servo quay " + std::to_string(degrees) + " độ" &&
+          degrees >= 10 && degrees <= 170)
+        direct_angle = degrees;
+    }
   }
+
 }
 std::string FindMusic(const std::string &q, const std::string &artist) {
   std::string terms = q + " " + artist;
@@ -671,6 +793,15 @@ void RegisterTools() {
               Request("mp3_url", p["url"].value<std::string>());
               return Status();
             });
+  m.AddTool("self.media.play_hls", "Phát URL HTTPS HLS AAC hợp lệ; trả trạng thái chờ PCM.",
+            PropertyList({Property("url", kPropertyTypeString)}),
+            [](const PropertyList &p) -> ReturnValue {
+              const auto url = p["url"].value<std::string>();
+              if (url.rfind("https://", 0) != 0 || url.find(".m3u8") == std::string::npos)
+                return std::string("Cần URL HTTPS .m3u8 hợp lệ");
+              Request("url", url);
+              return Status();
+            });
   m.AddTool("self.teo.status",
             "Đọc PCM thực, khoảng cách và lỗi; không xác nhận loa/bánh đã hoạt "
             "động vật lý.",
@@ -690,14 +821,12 @@ void RegisterTools() {
   m.AddTool("self.servo.move",
             "Quay SG90 GPIO21; cần nguồn5V riêng và GND chung, góc30–150. "
             "Không tự quay lúc boot.",
-            PropertyList({Property("angle", kPropertyTypeInteger, 30, 150)}),
+            PropertyList({Property("angle", kPropertyTypeInteger, 10, 170)}),
             [](const PropertyList &p) -> ReturnValue {
               if (!TeoMotor::Idle())
                 throw std::runtime_error("Cần dừng motor");
-              scan = false;
-              if (!Servo(p["angle"].value<int>()))
-                throw std::runtime_error("LEDC servo lỗi");
-              return std::string("Đã xuất PWM servo, chưa có phản hồi vị trí");
+              direct_angle = p["angle"].value<int>();
+              return std::string("Đã xếp yêu cầu servo");
             });
   m.AddTool("self.sensor.enable",
             "Bật/tắt HC-SR04 TRIG39 ECHO40 qua chia áp. Bật thì dừng khi <25cm "
@@ -712,16 +841,25 @@ void RegisterTools() {
               measured = 0;
               pulse = 0;
               if (on) {
-                gpio_intr_enable(GPIO_NUM_40);
-                Servo(90);
+                if (!Point(4)) return std::string("Cảm biến chưa sẵn sàng");
               } else
                 gpio_intr_disable(GPIO_NUM_40);
               return Status();
             });
+  m.AddTool("self.display.teo",
+      "Chọn auto, face, radar, motor, clock, music, system; hoặc blue, red, yellow, laugh, wink, happy, sad.",
+      PropertyList({Property("action", kPropertyTypeString)}),
+      [](const PropertyList &p) -> ReturnValue {
+        const auto a = p["action"].value<std::string>();
+        if (a == "sleep") { TeoMotor::Stop(); return std::string(TeoFace::Select("sleep") ? "Đã chọn" : "Lỗi"); }
+        if (a == "wake") return std::string(TeoFace::Select("auto") ? "Đã chọn" : "Lỗi");
+        if (TeoFace::Select(a.c_str()) || TeoFace::Style(a.c_str())) return std::string("Đã nhận yêu cầu");
+        return std::string("Tùy chọn không hợp lệ");
+      });
   m.AddTool("self.sensor.scan",
             "Quét30/90/150 khi đã dừng và cảm biến bật; không tự chạy bánh.",
             PropertyList(), [](const PropertyList &) -> ReturnValue {
-              Request("scan");
+              TeoMotor::StartNavigation(true);
               return Status();
             });
 }

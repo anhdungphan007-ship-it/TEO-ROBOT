@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include "teo_display_policy.h"
 namespace TeoFace {
 enum Mode { Idle, Listening, Thinking, Speaking, Music, Error };
 struct View {
@@ -11,6 +12,13 @@ struct View {
   int emotion;
   int64_t text_at;
 };
+bool Select(const char *page);
+Page Selection();
+bool Style(const char *action);
+int EyeColor();
+int EyeLook();
+void PublishDisplay(int page, unsigned frames);
+unsigned DisplayValue();
 void Text(const char *s);
 void Priority(const char *s, int ms);
 void State(Mode m);

@@ -1,9 +1,9 @@
-# TÈO Xiaozhi Việt Nam v1.2.2 Testing
+# TÈO Xiaozhi VN v1.2.4 Testing
 
-Nền tảng đúng tag teo-xiaozhi-vn-v1.2.0 tại 45f00b5d58e8f8a5f9f25a1a037e5d649315df26. Thay đổi chức năng tập trung vào motor và các liên động motor. Audio, AFE, servo, màn hình, cấu hình mạng, OTA, các nguồn âm thanh và bảng phân vùng lấy trực tiếp từ tag này.
+Nền trực tiếp v1.2.2 (4368f316). Bốn motor đồng bộ theo cặp trái/phải qua hai driver chung GPIO4/5/6/7. Không tự chạy khi boot, nối lại mạng hoặc nhả nút. Lệnh cần đúng lượt STT, liên động cảm biến và trạng thái khóa. Nhấn GPIO38 dừng tại chỗ; khóa khẩn cấp chỉ xóa bằng thao tác nút.
 
-- Khởi động khóa điều khiển. “Mở khóa motor”, “Mở khóa động cơ” hoặc “Unlock motor” xử lý tại STT nếu liên động an toàn cho phép. Không tự chạy khi mở khóa.
-- Ba cấp 40/75/100% tại 500 Hz và 10 bit. Thay tốc độ khi đang chạy, giữ thời hạn đã đặt. PWM điều chỉnh theo hiệu chuẩn trim hiện có.
-- Lệnh thường chạy liên tục hoặc theo số giây chỉ định. Lệnh đổi hướng cần dừng trước và firmware giữ dead time bảo vệ. Kiểm thử Serial giữ giới hạn riêng 40% và 10 giây.
-- Phát hiện câu dừng khi STT đến, không đợi MCP. Dừng khẩn cấp khóa lại. Sau khi xử lý nguyên nhân, nút GPIO38 nhấn/thả ngắn đặt lại latch, rồi cần mở khóa lại. HC-SR04 vẫn theo chế độ bật như bản nền.
-- Giữ nguyên Release và tag trước. Testing cần xác nhận robot trước khi chuyển Stable.
+AUTO điều chỉnh PWM theo dữ liệu trước mặt. Quét luân phiên từng góc trong lúc dừng ngắn, về giữa rồi đọc mới trước khi đi. Không dùng thời hạn 450 ms cố định hay dùng echo cạnh làm bằng chứng đường trước trống. Chưa có số đo phanh để cho phép xe chạy lúc sensor xoay cạnh. Ngưỡng Testing 25/35/45 cm. Servo lưu giới hạn đã duyệt vào NVS, mặc định bảo thủ 30–150°.
+
+TFT 18 cấu hình hình học, radar, motor, đồng hồ UTC+7, hệ thống, trạng thái và trang nhạc cơ bản. Giữ codec AAC, HLS và MP3. Bỏ các lệnh đài. HLS AAC gọi qua self.media.play_hls. SoundCloud thật chờ URL có quyền và thử trên robot. Không có OTA mới.
+
+Xem V124-ACCEPTANCE.md để biết phần thiếu, giới hạn và phép đo phần cứng. Giữ Testing.

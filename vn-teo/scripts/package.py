@@ -69,7 +69,7 @@ symbols = subprocess.check_output([str(nm), '-C', str(elf)], text=True)
 for forbidden in ('TeoOta::', 'esp_ota_begin', 'esp_ota_write', 'esp_ota_set_boot_partition',
                   'Ota::StartUpgrade', 'Application::UpgradeFirmware', 'OtaServer::', '_binary_teo_ota_public_pem'):
     assert forbidden not in symbols, forbidden
-for forbidden in (b'teo_signed_ota', b'self.ota.', b'self.upgrade_firmware',
+for forbidden in (b'teo_signed_ota', b'self.ota.', b'self.radio.', b'self.upgrade_firmware',
                   b'/releases/latest/download/manifest.json'):
     assert forbidden not in app, forbidden
 for name in ('bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin'):
@@ -84,21 +84,30 @@ url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases?
 req = urllib.request.Request(url, headers={'Authorization': 'Bearer '+os.environ['GH_TOKEN']})
 with urllib.request.urlopen(req, timeout=30) as response:
     releases = json.load(response)
-baseline = next(r for r in releases if r['tag_name'] == 'teo-xiaozhi-vn-v1.1.9')
-assert baseline['target_commitish'] == '1beb18aa8b25e0afd1e4b2a5c8d5b14f80567bb3'
-baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-1.1.9-app.bin')
-report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500, baseline_commit='1beb18aa8b25e0afd1e4b2a5c8d5b14f80567bb3',
+baseline = next(r for r in releases if r['tag_name'] == 'teo-xiaozhi-vn-v1.2.2-testing')
+assert baseline['target_commitish'] == '4368f316bd023f8012cd8535c50c50e494dfcf90'
+baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-1.2.2-app.bin')
+report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500, baseline_commit='4368f316bd023f8012cd8535c50c50e494dfcf90',
               ota_client_implemented=False, usb_only=True,
               linked_ota_checks_passed=True, app_bytes=len(app),
               baseline_app_bytes=baseline_bytes,
               flash_delta_bytes=len(app)-baseline_bytes,
               elf_sha256=hashlib.sha256(elf.read_bytes()).hexdigest())
+readelf = nm.with_name('xtensa-esp32s3-elf-readelf')
+sections = subprocess.check_output([str(readelf), '-SW', str(elf)], text=True)
+dram = {name: int(size, 16) for name, size in re.findall(
+    r'\s(\.dram0\.(?:data|bss))\s+\S+\s+[0-9a-f]+\s+[0-9a-f]+\s+([0-9a-f]+)', sections)}
+assert len(dram) == 2
+report.update(linked_dram_sections=dram, baseline_static_dram_bytes=67292,
+              static_dram_delta_bytes=sum(dram.values())-67292)
+assert 'TeoStream::Hls(' in symbols
+assert 'self.media.play_hls' in app.decode('latin1')
 (out / 'BUILD-REPORT.json').write_text(json.dumps(report, indent=2))
 with zipfile.ZipFile(out / f'teo-xiaozhi-vn-{version}-debug-elf.zip', 'w', zipfile.ZIP_DEFLATED) as z:
     z.write(elf, elf.name)
     z.write(mapfile, mapfile.name)
 for name in ('HARDWARE-TEST.md', 'HARDWARE-TEST-GUIDE.md', 'RAM-OPTIMIZATION-REPORT.md',
-             'MOTOR-TEST-GUIDE.md', 'MEMORY-AUDIT.md', 'ROOT-CAUSE-REPORT.md', 'VOICE-COMMANDS.md'):
+             'MOTOR-TEST-GUIDE.md', 'V124-ACCEPTANCE.md', 'MEMORY-AUDIT.md', 'ROOT-CAUSE-REPORT.md', 'VOICE-COMMANDS.md'):
     shutil.copy(root / 'docs' / name, out / name)
 for command in ('size-components', 'size-files'):
     result = subprocess.check_output(['idf.py', command], cwd=vn, text=True)

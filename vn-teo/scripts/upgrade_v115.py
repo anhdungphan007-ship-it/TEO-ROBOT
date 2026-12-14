@@ -75,12 +75,19 @@ put(p,s)
 print('PASS v1.1.5 bounded media buffers, progress guard, cancellation/RAII and PCM face transport')
 # Lightweight face and one bottom line; no GIF/FFT task or full-screen repaint.
 shutil.copy(r/'profile/teo_face_ui.inc',vn/'main/display/teo_face_ui.inc')
+shutil.copy(r/'profile/teo_display_policy.h',board/'teo_display_policy.h')
 p='main/display/lcd_display.h';s=read(p);s=s.replace('    lv_draw_buf_t draw_buf_;','''    lv_draw_buf_t draw_buf_;
     lv_obj_t *teo_face_root_=nullptr,*teo_eye_l_=nullptr,*teo_eye_r_=nullptr,*teo_mouth_=nullptr;
+    lv_obj_t *teo_panel_=nullptr,*teo_panel_label_=nullptr,*teo_bar_=nullptr;
+    lv_obj_t *teo_radar_=nullptr,*teo_beam_=nullptr,*teo_dot_[9]={};
+    lv_obj_t *teo_wheels_[4]={},*teo_disc_=nullptr,*teo_wave_=nullptr,*teo_meter_=nullptr;
+    lv_point_precise_t teo_beam_points_[2]{};
+    int teo_page_=-1,teo_fps_=0,teo_frames_=0;
+    int64_t teo_ui_at_=0,teo_fps_at_=0;
     int teo_eye_h_=-1,teo_glance_=100,teo_mouth_h_=-1,teo_face_color_=-1;
     int64_t teo_text_check_=0;std::string teo_line_text_;
     void TeoSetupFace();void TeoTickFace();''');s=s.replace('    virtual void SetEmotion(const char* emotion) override;','    void SetStatus(const char* text) override;\n    virtual void SetEmotion(const char* emotion) override;');put(p,s)
-p='main/display/lcd_display.cc';s=read(p);s='#include "boards/bread-compact-wifi-lcd/teo_face.h"\n#include <algorithm>\n'+s
+p='main/display/lcd_display.cc';s=read(p);s='#include "boards/bread-compact-wifi-lcd/teo_face.h"\n#include <algorithm>\n#include <cstdio>\n#include <cstring>\n#include <ctime>\n#include <esp_heap_caps.h>\n#include <esp_wifi.h>\n'+s
 # Preserve original pointer setup for inherited diagnostics; hide old panels after setup.
 a=s.rindex('void LcdDisplay::SetupUI()');b=s.index('\n}\n\nvoid LcdDisplay::SetPreviewImage',a)
 s=s[:b]+'\n    lv_obj_add_flag(teo_title,LV_OBJ_FLAG_HIDDEN);\n    TeoSetupFace();'+s[b:]

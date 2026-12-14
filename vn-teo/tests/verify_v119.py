@@ -16,6 +16,10 @@ assert 'ota_server' not in (main / 'application.cc').read_text()
 assert 'ota_server.cc' not in (main / 'CMakeLists.txt').read_text()
 assert 'self.upgrade_firmware' not in (main / 'mcp_server.cc').read_text()
 assert 'esp_ota_write' not in (main / 'ota.cc').read_text()
+assert 'self.radio.' not in (main / 'mcp_server.cc').read_text()
+assert 'TeoStream::Hls(' in (main / 'features/music/esp32_music.cc').read_text()
+assert 'TeoStream::Hls(' in (main / 'features/music/esp32_radio.cc').read_text()
+assert 'self.media.play_hls' in (board / 'teo_full.cc').read_text()
 audio = (main / 'audio/audio_service.cc').read_text()
 media = audio[audio.index('void AudioService::PushMediaPcm('):audio.index('void AudioService::ClearMediaPcm(')]
 assert 'teo_media_resampler_.Convert' in media and 'GetOutputSamples' not in media
