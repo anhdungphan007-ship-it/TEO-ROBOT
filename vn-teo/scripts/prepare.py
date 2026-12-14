@@ -78,3 +78,5 @@ subprocess.run([sys.executable,str(root/"scripts/upgrade_v116.py"),str(vn)],chec
 subprocess.run([sys.executable,str(root/"scripts/usb_only.py"),str(vn)],check=True)
 
 subprocess.run([sys.executable,str(root/"scripts/upgrade_v120.py"),str(vn)],check=True)
+
+subprocess.run([sys.executable,str(root/"scripts/lightweight.py"),str(vn)],check=True)

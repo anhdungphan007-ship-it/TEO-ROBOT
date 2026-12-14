@@ -1,9 +1,11 @@
-# TÈO Xiaozhi Việt Nam v1.2.2 Testing
+# TÈO Xiaozhi VN v1.2.3 Testing
 
-Nền tảng đúng tag teo-xiaozhi-vn-v1.2.0 tại 45f00b5d58e8f8a5f9f25a1a037e5d649315df26. Thay đổi chức năng tập trung vào motor và các liên động motor. Audio, AFE, servo, màn hình, cấu hình mạng, OTA, các nguồn âm thanh và bảng phân vùng lấy trực tiếp từ tag này.
+Nền v1.2.2 Testing tại commit 4368f316. Motor chờ lệnh, tự chuẩn bị servo và HC-SR04 trước khi đi. Tốc độ 1/2/3 và phần trăm tùy chọn, thay trong khi đang chạy bằng lệnh thoại. Dừng khẩn cấp vẫn khóa đến khi GPIO38 nhấn/thả. Không mở lại radio. USB app-only, không ghi bảng phân vùng.
 
-- Khởi động khóa điều khiển. “Mở khóa motor”, “Mở khóa động cơ” hoặc “Unlock motor” xử lý tại STT nếu liên động an toàn cho phép. Không tự chạy khi mở khóa.
-- Ba cấp 40/75/100% tại 500 Hz và 10 bit. Thay tốc độ khi đang chạy, giữ thời hạn đã đặt. PWM điều chỉnh theo hiệu chuẩn trim hiện có.
-- Lệnh thường chạy liên tục hoặc theo số giây chỉ định. Lệnh đổi hướng cần dừng trước và firmware giữ dead time bảo vệ. Kiểm thử Serial giữ giới hạn riêng 40% và 10 giây.
-- Phát hiện câu dừng khi STT đến, không đợi MCP. Dừng khẩn cấp khóa lại. Sau khi xử lý nguyên nhân, nút GPIO38 nhấn/thả ngắn đặt lại latch, rồi cần mở khóa lại. HC-SR04 vẫn theo chế độ bật như bản nền.
-- Giữ nguyên Release và tag trước. Testing cần xác nhận robot trước khi chuyển Stable.
+AUTO_NAVIGATION tiến theo đoạn ngắn, dừng bánh để quét 9 góc, chọn hành lang có hai kết quả lân cận và kiểm tra lại trước khi chạy. Không dùng điểm cũ thay cho quan sát phía trước. Không tự lùi. Dừng nếu hết đường, echo không hợp lệ, mất phiên AI hoặc bảo vệ khác kích hoạt. AUTO chạy cấp 1.
+
+Servo có hướng trái/phải đã đảo và hiệu chỉnh Serial cho mỗi lần boot. Mặc định 30°–150° để thử cơ khí, 10°–170° chỉ sau hiệu chỉnh. Ngưỡng Testing 25/35/45 cm cần đo quãng đường phanh. Các giá trị thấp hơn chưa được xác nhận trên robot.
+
+Màn hình giữ LVGL và draw buffer nền. Các trang FACE, CONVERSATION, RADAR, MOTOR, CLOCK, MUSIC, SYSTEM, WARNING, SLEEP và AUTO dùng lại widget. Radar dùng echo thật và làm mờ mẫu cũ. Đồng hồ hiển thị UTC+7 khi đã đồng bộ. Không suy ra phần trăm pin, tiến độ nhạc hoặc thời tiết. Giao diện nhạc cơ bản giữ MP3 hiện có. Bản này chưa có điều khiển đèn nền.
+
+Kết quả phần mềm và linker nằm trong BUILD-REPORT.json, size-components.txt và size-files.txt. Cần xác nhận phần cứng trước Stable. Chưa có số đo đỉnh SRAM, tốc độ khung hình và quãng phanh trên robot.

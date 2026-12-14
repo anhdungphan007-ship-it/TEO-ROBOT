@@ -17,7 +17,7 @@ enum class Action {
   Faster,
   Slower,
   Speed,
-  Status, Unlock, Lock, Emergency
+  Status, Unlock, Lock, Emergency, Auto, Scan, Sleep, Wake
 };
 struct Command {
   Action action = Action::None;
@@ -78,6 +78,12 @@ inline Command Parse(std::string s) {
       s = alias.second;
       break;
     }
+  if (s == "di chuyển" || s == "tự đi chơi" || s == "đi khám phá")
+    return {Action::Auto};
+  if (s == "quét xung quanh" || s == "kiểm tra vật cản")
+    return {Action::Scan};
+  if (s == "đi ngủ") return {Action::Sleep};
+  if (s == "thức dậy") return {Action::Wake};
   Command c;
   bool has_time = false;
   const std::pair<const char*, int> words[] = {
@@ -131,7 +137,7 @@ inline Command Parse(std::string s) {
     c.action = Action::TestRight;
   else if (s == "nhích tới" || s == "nhích lên" || s == "nhích tới một chút" ||
            s == "tiến" || s == "tiến lên" || s == "đi tới" || s == "đi thẳng" ||
-           s == "move forward" || s == "go forward")
+           s == "move forward" || s == "hai bánh chạy" || s == "go forward")
     c.action = Action::Forward;
   else if (s == "lùi một chút" || s == "lùi lại một chút" || s == "lùi" ||
            s == "lùi lại" || s == "đi lùi" || s == "move backward" ||
@@ -155,22 +161,23 @@ inline Command Parse(std::string s) {
            s == "khoa motor" || s == "khoa dong co")
     c.action = Action::Lock;
   else if (s == "đi nhanh hơn" || s == "nhanh hơn" || s == "tăng tốc" ||
-           s == "speed up" || s == "chạy nhanh hơn" || s == "chay nhanh hon")
+           s == "nhanh lên" || s == "nhanh hơn nữa" || s == "speed up" || s == "chạy nhanh hơn" || s == "chay nhanh hon")
     c.action = Action::Faster;
   else if (s == "đi chậm hơn" || s == "chậm hơn" || s == "giảm tốc" ||
            s == "chậm lại" || s == "cham lai" || s == "chạy chậm" || s == "slow down" || s == "chạy chậm hơn" || s == "chay cham hon")
     c.action = Action::Slower;
-  else if (s == "kiểm tra trạng thái motor" || s == "trạng thái motor")
+  else if (s == "kiểm tra trạng thái motor" || s == "giữ tốc độ hiện tại" || s == "trạng thái motor")
     c.action = Action::Status;
-  else if (s == "tốc độ 1" || s == "toc do 1" || s == "speed 1")
+  else if (s == "chạy tốc độ 1" || s == "tốc độ 1" || s == "toc do 1" || s == "speed 1")
     c = {Action::Speed, -1, 40};
-  else if (s == "tốc độ 2" || s == "toc do 2" || s == "speed 2")
+  else if (s == "chạy tốc độ 2" || s == "tốc độ 2" || s == "toc do 2" || s == "speed 2")
     c = {Action::Speed, -1, 75};
-  else if (s == "tốc độ 3" || s == "toc do 3" || s == "speed 3")
+  else if (s == "chạy hết tốc lực" || s == "chạy tốc độ 3" || s == "tốc độ 3" || s == "toc do 3" || s == "speed 3")
     c = {Action::Speed, -1, 100};
   else
     for (int n = 1; n <= 100; n++)
       if (s == "đặt tốc độ " + std::to_string(n) + " phần trăm" ||
+          s == "chạy tốc độ " + std::to_string(n) + "%" ||
           s == "tốc độ " + std::to_string(n) + "%" ||
           s == "đặt tốc độ " + std::to_string(n) + "%" ||
           s == "chạy ở tốc độ " + std::to_string(n) + "%" ||
@@ -189,7 +196,7 @@ inline Command Parse(std::string s) {
 struct Engine {
   bool inhibited = false, online = false, listening = false, fault = false,
        grant = false, vad = false, seen = false;
-  bool armed = false, emergency = false;
+  bool armed = true, emergency = false;
   int direction_left = 0, direction_right = 0;
   int speed = 40, left = 0, right = 0, target_left = 0, target_right = 0;
   int trim_left = 100, trim_right = 100;
@@ -225,7 +232,6 @@ struct Engine {
   }
   void Session(bool open, int64_t now) {
     Stop(now);
-    armed = false;
     online = open;
     listening = false;
   }

@@ -18,6 +18,7 @@
 #include <esp_psram.h>
 #endif
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 namespace {
 std::mutex mu;
@@ -35,6 +36,22 @@ int64_t motion_started = 0;
 int64_t last_run_ms = 0;
 const char *last_run_stop = "chua_chay";
 const char *stop_reason = "idle";
+teo::RunMode mode = teo::RunMode::Idle;
+teo::Sweep sweep;
+teo::Command pending;
+int chosen = 4;
+#ifndef TEO_HOST_TEST
+int scan_index = 0, scan_step = 1;
+int64_t aim_at = 0;
+#endif
+bool collecting = false;
+
+void CancelMode() {
+  if (mode != teo::RunMode::Sleep) mode = teo::RunMode::Idle;
+  collecting = false;
+  pending = {};
+}
+
 void Low() {
   for (int p : pins)
     gpio_set_level(static_cast<gpio_num_t>(p), 0);
@@ -69,21 +86,115 @@ void Write() {
     Low();
   }
 }
+#ifndef TEO_HOST_TEST
+bool Point(int deg, int64_t now) {
+  aim_at = now;
+  return TeoFull::Aim(deg);
+}
+bool Prepare(teo::RunMode requested, teo::Command command, int64_t now) {
+  if (!ready || !engine.online || !engine.armed || engine.emergency || engine.fault ||
+      engine.inhibited || engine.Moving() || mode != teo::RunMode::Idle ||
+      TeoFull::Interlock() || !Point(90, now))
+    return false;
+  mode = requested;
+  pending = command;
+  collecting = false;
+  if (mode == teo::RunMode::Auto || mode == teo::RunMode::Scan) {
+    sweep = {};
+    scan_step = 1;
+    chosen = 4;
+    engine.speed = mode == teo::RunMode::Auto ? 40 : engine.speed;
+  }
+  stop_reason = "kiem_tra_phia_truoc";
+  return true;
+}
+void NavigationTick(int64_t now) {
+  using teo::RunMode;
+  using teo::Action;
+  if (mode == RunMode::Idle || mode == RunMode::Sleep) return;
+  auto abort = [&](const char *reason) {
+    stop_reason = reason;
+    engine.Stop(now);
+    CancelMode();
+  };
+  if (!engine.online || engine.emergency || engine.fault || engine.inhibited) {
+    abort("lien_dong_an_toan");
+    return;
+  }
+  if (auto reason = TeoFull::Interlock()) {
+    abort(reason);
+    return;
+  }
+  if (engine.Moving()) return;
+  if (mode == RunMode::Manual && pending.action == Action::None) {
+    CancelMode();
+    return;
+  }
+  const auto r = TeoFull::ReadRange();
+  if (r.cm < 0 || r.measured <= aim_at + 220 || now - r.measured > 260) {
+    if (now - aim_at > 800) abort("cam_bien_mat_du_lieu");
+    return;
+  }
+  if (collecting) {
+    sweep.cm[scan_index] = r.cm;
+    sweep.measured[scan_index] = r.measured;
+    scan_index += scan_step;
+    if (scan_index >= 0 && scan_index < 9) {
+      if (!Point(TeoFull::ScanAngle(scan_index), now)) abort("servo_loi");
+      return;
+    }
+    collecting = false;
+    scan_step = -scan_step;
+    if (mode == RunMode::Scan) {
+      if (!Point(90, now)) abort("servo_loi");
+      else {stop_reason = "quet_hoan_tat"; CancelMode();}
+      return;
+    }
+    chosen = sweep.Choose(35, chosen);
+    if (chosen < 0) {abort("khong_co_loi_di"); return;}
+    pending = {Action::Forward, 450, 40};
+    if (!Point(90, now)) abort("servo_loi");
+    return;
+  }
+  if (mode == RunMode::Scan || (mode == RunMode::Auto && pending.action == Action::None)) {
+    collecting = true;
+    scan_index = scan_step > 0 ? 0 : 8;
+    if (!Point(TeoFull::ScanAngle(scan_index), now)) abort("servo_loi");
+    return;
+  }
+  const int duty = mode == RunMode::Auto ? 40 : engine.speed;
+  if (!teo::Clear(r.cm, now - r.measured, duty)) {abort("vat_can_phia_truoc"); return;}
+  engine.command = pending;
+  engine.grant = true; // The original local command was accepted before sensing.
+  engine.grant_until = now;
+  if (!engine.Execute(engine.generation, now)) {abort("motor_lenh_tu_choi"); return;}
+  if (mode == RunMode::Auto && chosen != 4) {
+    if (chosen < 4) engine.target_left /= 2;
+    else engine.target_right /= 2;
+  }
+  pending = {};
+  motion_started = now;
+  stop_reason = "dang_chay";
+}
+#endif
 void Tick(void *) {
   std::lock_guard<std::mutex> lock(mu);
   auto now = Now();
 #ifndef TEO_HOST_TEST
   if (engine.Moving()) {
-    if (const char *block = TeoFull::MotionBlock()) {
+    if (const char *block = TeoFull::MotionBlock(std::max({std::abs(engine.left), std::abs(engine.right), engine.speed}))) {
       stop_reason = block;
-      engine.armed = false;
       engine.Stop(now);
+      CancelMode();
     }
   }
 #endif
   if (engine.Moving() && now >= engine.deadline)
     stop_reason = "deadline";
   engine.Tick(now);
+#ifndef TEO_HOST_TEST
+  NavigationTick(now);
+#endif
   Write();
   static int64_t last_log = 0;
   static bool was_moving = false;
@@ -94,7 +205,7 @@ void Tick(void *) {
              static_cast<long long>(now - motion_started), stop_reason);
     motion_started = 0;
   }
-  if ((engine.Moving() && now - last_log >= 100) ||
+  if ((engine.Moving() && now - last_log >= 1000) ||
       (!engine.Moving() && was_moving)) {
     ESP_LOGI(
         "TeoMotor",
@@ -148,7 +259,7 @@ std::string StatusLocked() {
 namespace TeoMotor {
 bool Idle() {
   std::lock_guard<std::mutex> lock(mu);
-  return !engine.Moving() && !engine.inhibited;
+  return !engine.Moving() && !engine.inhibited && mode == teo::RunMode::Idle;
 }
 bool BeginMaintenance(int owner) {
   std::lock_guard<std::mutex> lock(mu);
@@ -157,6 +268,7 @@ bool BeginMaintenance(int owner) {
   maintenance_owner = owner;
   engine.inhibited = true;
   stop_reason = "maintenance";
+  CancelMode();
   engine.Stop(Now());
   if (ready)
     Write();
@@ -235,6 +347,7 @@ void Init() {
 void Session(bool open) {
   std::lock_guard<std::mutex> lock(mu);
   stop_reason = "AI session transition";
+  CancelMode();
   engine.Session(open, Now());
   if (ready)
     Write();
@@ -243,13 +356,14 @@ void ResetEmergency() {
   std::lock_guard<std::mutex> lock(mu);
   if (!engine.emergency) return;
   engine.emergency = false;
-  engine.armed = false;
+  engine.armed = true;
   engine.Stop(Now());
   if (ready) Write();
 }
 void Stop() {
   std::lock_guard<std::mutex> lock(mu);
-  engine.armed = false;
+  if (mode == teo::RunMode::Sleep) mode = teo::RunMode::Idle;
+  CancelMode();
   if (engine.Moving())
     stop_reason = "stop command/button/obstacle";
   engine.Stop(Now());
@@ -268,7 +382,7 @@ bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse,
 #endif
   const auto now = Now();
   if ((hz != 500 && hz != 1000 && hz != 5000 && hz != 15000) ||
-      !ready || !engine.StartDiagnostic(left_motor, right_motor, reverse, duty, now, duration_ms))
+      mode != teo::RunMode::Idle || !ready || !engine.StartDiagnostic(left_motor, right_motor, reverse, duty, now, duration_ms))
     return false;
   if (ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0, hz) != ESP_OK) {
     engine.Stop(now);
@@ -322,14 +436,43 @@ void Stt(const std::string &text) {
 #endif
     const bool stopping = action == teo::Action::Stop || action == teo::Action::Emergency ||
                           action == teo::Action::Lock;
-    const bool allowed = stopping || action == teo::Action::Status ||
-        (ready && !block && !engine.emergency && !engine.fault && !engine.inhibited &&
-         (engine.armed || action == teo::Action::Unlock));
-    if (stopping)
+    const bool moving_command = action == teo::Action::Forward || action == teo::Action::Backward ||
+        action == teo::Action::Left || action == teo::Action::Right ||
+        action == teo::Action::TestLeft || action == teo::Action::TestRight;
+    if (stopping) {
+      mode = teo::RunMode::Idle;
+      CancelMode();
       stop_reason = action == teo::Action::Emergency ? "dung_khan_cap_giong_noi" : "voice stop";
+    }
     const bool was_moving = engine.Moving();
-    const bool executed = stopping || (parsed && engine.grant &&
-        engine.Execute(engine.generation, now, allowed));
+    bool allowed = stopping || action == teo::Action::Status ||
+        (ready && !engine.emergency && !engine.fault && !engine.inhibited &&
+         (engine.armed || action == teo::Action::Unlock));
+    bool executed = stopping;
+    if (parsed && engine.grant && allowed) {
+#ifndef TEO_HOST_TEST
+      const bool change_speed = action == teo::Action::Speed || action == teo::Action::Faster ||
+                                action == teo::Action::Slower;
+      if (moving_command || action == teo::Action::Auto || action == teo::Action::Scan) {
+        const auto requested = action == teo::Action::Auto ? teo::RunMode::Auto :
+                               action == teo::Action::Scan ? teo::RunMode::Scan : teo::RunMode::Manual;
+        executed = Prepare(requested, engine.command, now);
+        if (requested != teo::RunMode::Manual && executed) pending = {};
+        engine.InvalidateGrant();
+      } else if (action == teo::Action::Sleep || action == teo::Action::Wake) {
+        engine.Stop(now);
+        mode = action == teo::Action::Sleep ? teo::RunMode::Sleep : teo::RunMode::Idle;
+        CancelMode();
+        if (mode == teo::RunMode::Sleep && !TeoFull::Interlock()) TeoFull::Aim(90);
+        executed = true;
+      } else if (change_speed && (mode == teo::RunMode::Auto || mode == teo::RunMode::Scan)) {
+        engine.InvalidateGrant(); // Autonomous speed stays at level 1 until calibrated.
+      } else
+#else
+      (void)moving_command;
+#endif
+        executed = engine.Execute(engine.generation, now, !block || !engine.Moving());
+    }
     if (!parsed && fresh)
       last_reject = "cau_lenh_chua_ho_tro";
     if (parsed && !executed)
@@ -384,11 +527,41 @@ std::string Status() {
   std::lock_guard<std::mutex> lock(mu);
   return StatusLocked();
 }
+View Snapshot() {
+  std::lock_guard<std::mutex> lock(mu);
+  return {engine.emergency ? teo::RunMode::Emergency : mode, sweep,
+          engine.left, engine.right, engine.speed, chosen, stop_reason};
+}
+bool StartNavigation() {
+#ifndef TEO_HOST_TEST
+  std::lock_guard<std::mutex> lock(mu);
+  return Prepare(teo::RunMode::Auto, {}, Now());
+#else
+  return false;
+#endif
+}
+bool Scan() {
+#ifndef TEO_HOST_TEST
+  std::lock_guard<std::mutex> lock(mu);
+  return Prepare(teo::RunMode::Scan, {}, Now());
+#else
+  return false;
+#endif
+}
+bool SetSleep(bool sleep) {
+  std::lock_guard<std::mutex> lock(mu);
+  if (engine.emergency || engine.fault) return false;
+  engine.Stop(Now());
+  if (ready) Write();
+  mode = sleep ? teo::RunMode::Sleep : teo::RunMode::Idle;
+  CancelMode();
+  return true;
+}
 void RegisterTools() {
   auto &m = McpServer::GetInstance();
   m.AddTool("self.motor.execute",
-            "Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay "
-            "trái/phải, mở/khóa motor, dừng khẩn cấp, tốc độ 1/2/3 (40/75/100%), thời gian hoặc liên tục. Xác nhận mở khóa chỉ khi trạng thái là da_mo_khoa. "
+            "Đọc kết quả lệnh tự nhiên đã xử lý tại STT: đi khám phá, hai bánh chạy 10 giây, tiến, lùi, quay "
+            "trái/phải, nhanh lên, chậm lại, chạy tốc độ 60%, hết tốc lực, dừng khẩn cấp. Nghiệm thu PWM và liên động từ trạng thái thực. "
             "Lệnh motor đã được xử lý trực tiếp từ STT mới; tool chỉ đọc xác "
             "nhận PWM thực, tránh quyền MCP bị hết hạn khi AI nói; không tự "
             "suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",

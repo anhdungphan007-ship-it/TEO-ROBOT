@@ -1,9 +1,21 @@
 #include "../profile/teo_motor_policy.h"
+#include "../profile/teo_nav.h"
 #include <cassert>
 #include <iostream>
 using namespace teo;
 static void CommandAt(Engine& e,const char* text,int64_t t){e.Vad(t);assert(e.Stt(text,t+20));}
 int main(){
+ Sweep zones;
+ assert(zones.Choose(35,4)==-1);
+ zones.cm[6]=100; assert(zones.Choose(35,4)==-1);
+ zones.cm[7]=70; assert(zones.Choose(35,4)==6);
+ zones.cm[3]=80; zones.cm[4]=90; zones.cm[5]=80;
+ assert(zones.Choose(35,4)==4);
+ assert(!Clear(-1,0,40) && !Clear(130,261,40));
+ assert(Clear(27,10,40) && !Clear(27,10,75) && !Clear(40,10,100));
+ assert(Parse("Hai bánh chạy 10 giây").ms==10000);
+ assert(Parse("Chạy tốc độ 60%").speed==60);
+ assert(Parse("Đi khám phá đi").action==Action::Auto);
  Engine e;assert(e.left==0&&e.right==0&&!e.Moving());assert(!e.Execute(e.generation,0));
  e.Session(true,0);e.Listen(true,0);
  assert(!e.Stt("tiến lên",500));e.Vad(100);assert(!e.Stt("tiến lên",2000));
@@ -13,6 +25,8 @@ int main(){
  assert(Parse("tiến 65 giây").ms==65000);
  assert(Parse("Turn left for 15 seconds").ms==15000);
  assert(Parse("tiến lên").ms==-1 && Parse("lùi liên tục").ms==-1);
+ assert(e.armed);
+ assert(e.Stt("lock motor",1890));
  CommandAt(e,"tiến lên",1900);assert(!e.Execute(e.generation,1921));
  CommandAt(e,"Mở khóa động cơ",1940);assert(!e.Execute(e.generation,1961,false));
  CommandAt(e,"Unlock motor",1970);assert(e.Execute(e.generation,1991));assert(!e.Moving());

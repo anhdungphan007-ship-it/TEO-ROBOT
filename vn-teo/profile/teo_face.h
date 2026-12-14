@@ -2,6 +2,12 @@
 #include <cstddef>
 #include <cstdint>
 namespace TeoFace {
+enum Screen { Auto, Face, Conversation, Radar, Motor, Clock, Player, System, Warning, Sleep };
+bool Select(const char *name);
+Screen Selection();
+void Eye(int rgb, int gaze);
+int EyeColor();
+int EyeGaze();
 enum Mode { Idle, Listening, Thinking, Speaking, Music, Error };
 struct View {
   char text[512];

@@ -1,21 +1,11 @@
-# Kiểm thử motor v1.2.2
+# Kiểm thử Serial v1.2.3 Testing
 
-Serial 115200, mỗi lệnh kết thúc bằng Enter. Gõ `HELP` để xem lệnh trong firmware.
+Serial 115200, kết thúc bằng Enter. Nâng bánh khỏi sàn trước khi thử PWM.
+- HELP, TEO_HELP
+- TEO_MOTOR_STATUS, TEO_MOTOR_TEST L/R/B duty [500/1000/5000/15000 [F/R [ms]]], TEO_MOTOR_STOP
+- TEO_NAV_START, TEO_NAV_STOP, TEO_NAV_STATUS, TEO_SCAN_STATUS
+- TEO_SERVO_TEST deg, TEO_SERVO_CAL min max us_min us_max, TEO_SENSOR_TEST
+- TEO_DISPLAY_STATUS, TEO_DISPLAY_TEST, TEO_DISPLAY_MODE auto/face/conversation/radar/motor/clock/music/system/warning/sleep
+- TEO_MEMORY, TEO_RAM_STATUS, TEO_TASK_STATUS, TEO_SYSTEM_STATUS, TEO_AUDIO_STATUS, TEO_MEDIA_STATUS, TEO_MIC_TEST, TEO_DAC_TEST 440/1000
 
-| Lệnh | Kiểm tra |
-|---|---|
-| `TEO_MOTOR_STATUS` | Khóa hiện tại, PWM đặt, thời gian còn lại, kết quả lần chạy |
-| `TEO_MOTOR_TEST L 40 500 F 1000` | Bánh trái tiến một giây |
-| `TEO_MOTOR_TEST R 40 500 F 1000` | Bánh phải tiến một giây |
-| `TEO_MOTOR_TEST B 40 500 R 1000` | Hai bánh lùi một giây |
-| `TEO_MOTOR_STOP` | Dừng ngay và khóa lại điều khiển giọng nói |
-
-Thử giọng nói khi bánh kê khỏi mặt đất. Nói “Mở khóa motor”, kiểm tra log `da_mo_khoa`, nói “Tiến 5 giây”, rồi thử đổi “Tốc độ 2” trong lúc chạy. Thử “Dừng khẩn cấp” trong khi đang chạy và xác nhận PWM về 0. Lệnh mở khóa tiếp theo phải bị chặn đến khi đặt lại latch bằng nút GPIO38. Kiểm tra mất kết nối, vật cản khi HC-SR04 đã bật, chế độ chạy liên tục và nút dừng vật lý.
-
-| Cấp tốc độ | Duty đăng ký LEDC trước trim |
-|---|---:|
-| 1 · 40% | 409 |
-| 2 · 75% | 767 |
-| 3 · 100% | 1023 |
-
-Motor dùng timer 0, kênh 0–3, 500 Hz ở chế độ thường. Servo dùng timer 1, kênh 4, 50 Hz. Các con số đăng ký PWM không xác nhận chuyển động bánh. Kiểm tra dòng và nhiệt độ driver khi lên cấp 2/3.
+Serial motor độc lập giữ tối đa 40%, 10 giây. Cấp 2 và 3 chỉ đánh giá trên robot với giám sát, kiểm tra dòng/nhiệt/phanh. Thử GPIO38, STOP, mất mạng và rút ECHO. Sau dừng khẩn cấp nhấn/thả GPIO38 rồi mới ra lệnh mới. Kiểm tra chu kỳ quét đứng yên và sau đó thử nền trống, tốc độ cấp 1.

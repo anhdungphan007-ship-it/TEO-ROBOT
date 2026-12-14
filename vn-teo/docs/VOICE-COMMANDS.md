@@ -1,14 +1,11 @@
-# Lệnh motor v1.2.2
+# Lệnh giọng nói v1.2.3 Testing
 
-| Tiếng Việt | English |
-|---|---|
-| Mở khóa motor / Mở khóa động cơ | Unlock motor |
-| Khóa motor | Lock motor |
-| Tiến / Lùi / Quay trái / Quay phải | Move forward / Move backward / Turn left / Turn right |
-| Tiến 5 giây / Lùi 10 giây / Quay trái 3 giây | Move forward for 5 seconds / Move backward for 10 seconds / Turn left for 3 seconds |
-| Tiến liên tục / Lùi liên tục | Move forward continuously / Move backward continuously |
-| Dừng / Dừng lại / Dừng khẩn cấp | Stop / Stop now / Emergency stop |
-| Tốc độ 1 / 2 / 3 | Speed 1 / 2 / 3 |
-| Nhanh hơn / Chậm lại | Speed up / Slow down |
+- Tiến lên. Tiến 2 giây. Hai bánh chạy 10 giây. Tiến liên tục. Lùi lại. Quay trái. Quay phải.
+- Nhanh lên. Nhanh hơn nữa. Chậm lại. Chạy tốc độ 1/2/3. Chạy tốc độ 60%. Chạy hết tốc lực. Giữ tốc độ hiện tại.
+- Dừng lại. Dừng khẩn cấp. Khóa motor / mở khóa motor thủ công nếu đã khóa thường.
+- Di chuyển đi. Tự đi chơi đi. Đi khám phá đi. Quét xung quanh. Kiểm tra vật cản.
+- Nhìn sang trái/phải. Nhìn thẳng. Nhìn thêm sang trái/phải. Quay servo 45 độ thông qua công cụ servo.
+- Đi ngủ đi. Thức dậy. Hiện khuôn mặt/radar/đồng hồ/thông số motor/thông số hệ thống/màn hình nghe nhạc. Hiển thị tự động.
+- Đổi màu mắt sang xanh/đỏ/tím. Cười đi. Nhắm mắt lại. Quay mắt sang trái/phải. Các lệnh giao diện qua self.display.teo.
 
-Mở khóa chỉ cấp quyền điều khiển, còn lệnh tiến/lùi/quay là lượt nói riêng. Mất phiên AI hoặc kích hoạt liên động khi đang chạy sẽ dừng motor. Tốc độ giữ trong phiên vận hành, mặc định 40% khi khởi động. “Nhích lên” giữ hành vi nhích 200 ms.
+Lệnh AUTO giới hạn cấp 1 trong Testing. Quét bằng MCP hoặc Serial cần phiên AI đang kết nối vì dùng chung liên động. Không dùng MCP để tự tạo lệnh di chuyển thay người dùng.

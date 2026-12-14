@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parents[1];vn=Path(sys.argv[1]).resolve()
 def edit(path,old,new,count=1):
  p=vn/path;s=p.read_text();assert s.count(old)==count,(path,old,s.count(old));p.write_text(s.replace(old,new))
 board='main/boards/bread-compact-wifi-lcd'
-for name in ['teo_motor.h','teo_motor.cc','teo_motor_policy.h']:shutil.copy(root/'profile'/name,vn/board/name)
+for name in ['teo_motor.h','teo_motor.cc','teo_motor_policy.h','teo_nav.h']:shutil.copy(root/'profile'/name,vn/board/name)
 # Board sources are already collected by native CMake; keep upstream pinned.
 edit('CMakeLists.txt','2.0.5.06-teo.1','1.1.0')
 edit(board+'/compact_wifi_board_lcd.cc','// No sample lamp: GPIO18 is PCM5102A LRCK.','TeoMotor::Init();\n        TeoMotor::RegisterTools();')

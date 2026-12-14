@@ -8,11 +8,25 @@ namespace {
 std::mutex mu;
 char priority_text[512] = {};
 int64_t priority_until = 0;
-TeoFace::View v = {"TÈO v1.1.5", 1, TeoFace::Idle, 0, 0, 0};
-std::atomic<int> level{0};
+TeoFace::View v = {"TÈO v1.2.3", 1, TeoFace::Idle, 0, 0, 0};
+std::atomic<int> level{0}, rgb{-1}, gaze{0};
+std::atomic<TeoFace::Screen> requested{TeoFace::Auto};
 std::atomic<int64_t> pcm_at{0};
 } // namespace
 namespace TeoFace {
+bool Select(const char *name) {
+  const char *names[] = {"auto","face","conversation","radar","motor","clock","music","system","warning","sleep"};
+  for (int i = 0; i < 10; ++i) if (!strcmp(name, names[i])) {
+    requested = static_cast<Screen>(i);
+    return true;
+  }
+  return false;
+}
+Screen Selection() { return requested; }
+void Eye(int color, int direction) { rgb = color; gaze = direction; }
+int EyeColor() { return rgb; }
+int EyeGaze() { return gaze; }
+
 void Text(const char *s) {
   if (!s || !*s)
     return;
@@ -56,6 +70,9 @@ void Emotion(const char *s) {
               : strstr(s, "sad") || strstr(s, "cry")   ? 2
               : strstr(s, "angry")                     ? 3
               : strstr(s, "sleep")                     ? 4
+              : strstr(s, "surpris")                 ? 5
+              : strstr(s, "confus")                  ? 6
+              : strstr(s, "curious")                 ? 7
                                                        : 0;
 }
 void Pcm(const int16_t *data, size_t n) noexcept {
