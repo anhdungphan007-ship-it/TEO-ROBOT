@@ -80,7 +80,7 @@ void LcdDisplay::TeoSetupFace() {
   lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_anim_duration(chat_message_label_, 3500, 0);
   lv_obj_remove_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
-  lv_label_set_text(chat_message_label_, "TÈO v1.2.4");
+  lv_label_set_text(chat_message_label_, "TÈO v1.2.5");
   teo_motor_timer_ = lv_timer_create(
       [](lv_timer_t *timer) {
         static_cast<LcdDisplay *>(lv_timer_get_user_data(timer))->TeoTickFace();
@@ -103,7 +103,7 @@ void LcdDisplay::TeoTickFace() {
     if (teo_page_ != page) {
       teo_page_ = page;
       teo_ui_at_ = 0;
-      const bool face = page == Face || page == Sleep;
+      const bool face = ShowsFace(page);
       if (face) { lv_obj_add_flag(teo_panel_, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(teo_face_root_, LV_OBJ_FLAG_HIDDEN); }
       else { lv_obj_remove_flag(teo_panel_, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(teo_face_root_, LV_OBJ_FLAG_HIDDEN); }
       if (page == Radar) lv_obj_remove_flag(teo_radar_, LV_OBJ_FLAG_HIDDEN);
@@ -120,8 +120,8 @@ void LcdDisplay::TeoTickFace() {
       teo_ui_at_ = now;
       ++teo_frames_;
       char txt[180];
-      if (page == Face || page == Sleep) {
-        int expression = page == Sleep ? 11 : v.mode == Speaking ? 9 :
+      if (ShowsFace(page)) {
+        int expression = page == Warning ? 16 : page == Sleep ? 11 : v.mode == Speaking ? 9 :
                          v.mode == Listening ? 8 : v.mode == Thinking ? 7 : std::clamp(v.emotion,0,17);
         const auto f = shapes[expression];
         const auto blink = expression != 11 && now % 4300 < 100;
@@ -138,8 +138,8 @@ void LcdDisplay::TeoTickFace() {
           lv_obj_set_size(teo_mouth_, f.mouth_width, mouth);
           lv_obj_set_pos(teo_mouth_, 64-f.mouth_width/2, 103-mouth/2);
         }
-        int color = EyeColor() >= 0 ? EyeColor() : expression == 7 ? 0xffc048 :
-                    expression == 16 ? 0xf87171 : 0x29d9ed;
+        int color = expression == 16 ? 0xf87171 : EyeColor() >= 0 ? EyeColor() :
+                    expression == 7 ? 0xffc048 : 0x29d9ed;
         if (color != teo_face_color_) {
           teo_face_color_=color;
           for (auto o : {teo_eye_l_,teo_eye_r_,teo_mouth_}) lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
@@ -185,14 +185,11 @@ void LcdDisplay::TeoTickFace() {
             music.active ? music.title : "", v.level);
           lv_obj_set_width(teo_wave_,std::clamp(2+v.level,2,108));
           lv_obj_set_style_bg_color(teo_disc_,lv_color_hex((now/200)%2?0x29d9ed:0x385775),0);
-        } else if (page == Warning) {
-          snprintf(txt,sizeof(txt),"CẢNH BÁO\n%s",TeoFull::Halted() || m.mode==NavMode::Emergency ?
-                   "Dừng khẩn cấp" : m.reason);
         } else {
           const auto free=heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
           wifi_ap_record_t ap{};
           const bool wifi=esp_wifi_sta_get_ap_info(&ap)==ESP_OK;
-          snprintf(txt,sizeof(txt),"TÈO v1.2.4\nSRAM %u/%uK\nLargest %uK\nPSRAM %uK\nWi-Fi %d dBm\nUptime %lus",
+          snprintf(txt,sizeof(txt),"TÈO v1.2.5\nSRAM %u/%uK\nLargest %uK\nPSRAM %uK\nWi-Fi %d dBm\nUptime %lus",
             unsigned(free/1024), unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)/1024),
             unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)/1024),
             unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)/1024),wifi?ap.rssi:0,
@@ -216,7 +213,20 @@ void LcdDisplay::TeoTickFace() {
     }
     if (now - teo_text_check_ >= 400) {
       teo_text_check_ = now;
-      std::string line =
+      const char *warning = nullptr;
+      if (page == Warning) {
+        if (TeoFull::Halted() || m.mode == NavMode::Emergency)
+          warning = "Dừng khẩn cấp";
+        else if (!strcmp(m.reason, "mat_echo_hoac_du_lieu_cu"))
+          warning = "Mất dữ liệu cảm biến";
+        else if (!strcmp(m.reason, "vat_can_phia_truoc"))
+          warning = "Vật cản phía trước";
+        else if (!strcmp(m.reason, "LEDC error"))
+          warning = "Lỗi điều khiển PWM";
+        else
+          warning = "Cảnh báo hệ thống";
+      }
+      std::string line = warning ? std::string(warning) :
           now - v.text_at > 15000 ? TeoFull::Status() : std::string(v.text);
       if (line != teo_line_text_) {
         teo_line_text_ = line;

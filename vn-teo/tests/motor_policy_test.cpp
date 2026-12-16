@@ -22,6 +22,11 @@ int main(){
  assert(Parse("Tự hành đi?").action==Action::None);
  assert(TeoFace::Pick(TeoFace::Motor,true,true,true,true,false)==TeoFace::Warning);
  assert(TeoFace::Pick(TeoFace::Motor,false,true,true,false,false)==TeoFace::Radar);
+ static_assert(TeoFace::ShowsFace(TeoFace::Warning));
+ static_assert(TeoFace::ShowsFace(TeoFace::Face));
+ static_assert(!TeoFace::ShowsFace(TeoFace::Radar));
+ assert(TeoFace::Pick(TeoFace::Face,false,false,false,true,false)==TeoFace::Face);
+ assert(TeoFace::Pick(TeoFace::Face,true,false,false,true,false)==TeoFace::Warning);
  static_assert(sizeof(TeoFace::shapes)/sizeof(TeoFace::Shape)==18);
  Engine e;assert(e.left==0&&e.right==0&&!e.Moving());assert(!e.Execute(e.generation,0));
  e.Session(true,0);e.Listen(true,0);

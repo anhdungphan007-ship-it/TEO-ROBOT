@@ -10,9 +10,11 @@ constexpr Shape shapes[] = {
  {38,34,24,8,17,4,3}, {16,16,35,3,39,2,0}, {30,28,33,10,23,13,1}
 };
 enum Page { Auto, Face, Radar, Motor, Clock, MusicPage, System, Warning, Sleep };
+constexpr bool ShowsFace(Page page) { return page == Face || page == Warning || page == Sleep; }
 inline Page Pick(Page selected, bool hazard, bool radar, bool speech, bool music, bool sleep) {
   if (hazard) return Warning;
   if (radar) return Radar;
+  if (selected == Face && !sleep) return Face;
   if (speech) return Face;
   if (music) return MusicPage;
   if (sleep) return Sleep;

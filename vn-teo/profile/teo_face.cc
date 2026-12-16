@@ -8,7 +8,7 @@ namespace {
 std::mutex mu;
 char priority_text[512] = {};
 int64_t priority_until = 0;
-TeoFace::View v = {"TÈO v1.2.4", 1, TeoFace::Idle, 0, 0, 0};
+TeoFace::View v = {"TÈO v1.2.5", 1, TeoFace::Idle, 0, 0, 0};
 std::atomic<int> level{0}, eye_color{-1}, eye_look{0};
 std::atomic<TeoFace::Page> page{TeoFace::Auto};
 std::atomic<unsigned> display_stats{0};
