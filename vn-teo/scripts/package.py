@@ -78,16 +78,16 @@ for name in ('bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin'):
     'file': appname, 'active_slot_only': True,
     'slots': {'ota_0': '0x20000', 'ota_1': '0x620000'}
 }, indent=2))
-# Read the authenticated, existing draft metadata for the exact comparison.
+# Compare with the exact released base, regardless of release-list pagination.
 import urllib.request
-url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=10"
+url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/teo-xiaozhi-vn-v1.2.2-testing"
 req = urllib.request.Request(url, headers={'Authorization': 'Bearer '+os.environ['GH_TOKEN']})
 with urllib.request.urlopen(req, timeout=30) as response:
-    releases = json.load(response)
-baseline = next(r for r in releases if r['tag_name'] == 'teo-xiaozhi-vn-v1.1.9')
-assert baseline['target_commitish'] == '1beb18aa8b25e0afd1e4b2a5c8d5b14f80567bb3'
-baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-1.1.9-app.bin')
-report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500, baseline_commit='1beb18aa8b25e0afd1e4b2a5c8d5b14f80567bb3',
+    baseline = json.load(response)
+assert baseline['target_commitish'] == '4368f316bd023f8012cd8535c50c50e494dfcf90'
+baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-1.2.2-app.bin')
+report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500,
+              baseline_commit=baseline['target_commitish'],
               ota_client_implemented=False, usb_only=True,
               linked_ota_checks_passed=True, app_bytes=len(app),
               baseline_app_bytes=baseline_bytes,
