@@ -290,6 +290,7 @@ void Console(void *) {
     }
     if (!strcmp(line, "HELP") || !strcmp(line, "TEO_HELP")) {
       puts("HELP | TEO_HELP | TEO_MOTOR_STATUS | TEO_MOTOR_STOP");
+      puts("TEO_MOTOR_FORWARD | TEO_MOTOR_BACKWARD | TEO_MOTOR_LEFT | TEO_MOTOR_RIGHT [40/75/100 ms]");
       puts("TEO_MOTOR_TEST L/R/B 1..40 [500/1000/5000/15000 [F/R [1..10000ms]]]");
       puts("TEO_SYSTEM_STATUS | TEO_RAM_STATUS | TEO_TASK_STATUS | TEO_AUDIO_STATUS | TEO_MEDIA_STATUS");
       puts("TEO_MIC_TEST | TEO_DAC_TEST 440/1000");
@@ -322,6 +323,7 @@ void Console(void *) {
       });
       continue;
     }
+    if (TeoMotor::HandleSerial(line)) continue;
     char side = 0, direction = 'F', extra = 0;
     int duty = 0, test_hz = 500, duration = 500;
     if (!strncmp(line, "TEO_MOTOR_TEST ", 15)) {
@@ -408,6 +410,8 @@ void Hardware(void *) {
       if (width > 100 && width < 23500) {
         distance = width / 58;
         measured = now;
+      } else if (width) {
+        distance = -2; // Invalid ECHO supersedes the previous sample.
       }
       if (now - trigger >= 60) {
         if (now - measured > 350)
@@ -519,10 +523,11 @@ const char *MotionBlock() {
   if (MediaActive()) return "dang_phat_nhac";
   if (!guard) return nullptr;
   if (!sensor || scan || angle != 90 || measured <= servo_at + 200 ||
-      distance < 0 || Now() - measured > 350)
+      Now() - measured > 350)
     return "cam_bien_chua_san_sang";
+  if (distance < 0) return "ECHO_khong_hop_le";
   if (!teo_full::SafeRange(distance, Now() - measured, true))
-    return "vat_can_hoac_khoang_cach_khong_hop_le";
+    return "vat_can";
   return nullptr;
 }
 bool MotionAllowed() { return MotionBlock() == nullptr; }

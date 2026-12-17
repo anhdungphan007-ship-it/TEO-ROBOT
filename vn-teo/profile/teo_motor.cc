@@ -17,6 +17,7 @@
 #include <esp_heap_caps.h>
 #include <esp_psram.h>
 #endif
+#include <charconv>
 #include <cstdio>
 #include <mutex>
 namespace {
@@ -61,7 +62,6 @@ void Write() {
   }
   if (failed) {
     engine.fault = true;
-    engine.armed = false;
     stop_reason = "LEDC error";
     engine.Stop(Now());
     for (int i = 0; i < 4; i++)
@@ -76,7 +76,6 @@ void Tick(void *) {
   if (engine.Moving()) {
     if (const char *block = TeoFull::MotionBlock()) {
       stop_reason = block;
-      engine.armed = false;
       engine.Stop(now);
     }
   }
@@ -94,7 +93,7 @@ void Tick(void *) {
              static_cast<long long>(now - motion_started), stop_reason);
     motion_started = 0;
   }
-  if ((engine.Moving() && now - last_log >= 100) ||
+  if ((engine.Moving() && now - last_log >= 1000) ||
       (!engine.Moving() && was_moving)) {
     ESP_LOGI(
         "TeoMotor",
@@ -139,7 +138,7 @@ std::string StatusLocked() {
 #ifndef TEO_HOST_TEST
   if (!lock) lock = TeoFull::MotionBlock();
 #endif
-  if (!lock) lock = engine.armed ? "da_mo_khoa" : "khoa_dieu_khien";
+  if (!lock) lock = "san_sang";
   return std::string(b) + "\nKhóa hiện tại: " + lock +
          "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
          " ms; " + last_run_stop;
@@ -234,6 +233,13 @@ void Init() {
 }
 void Session(bool open) {
   std::lock_guard<std::mutex> lock(mu);
+  if (engine.diagnostic && engine.Moving()) {
+    engine.online = open;
+    engine.listening = false;
+    engine.previous_drive = {};
+    engine.Invalidate();
+    return;
+  }
   stop_reason = "AI session transition";
   engine.Session(open, Now());
   if (ready)
@@ -243,13 +249,11 @@ void ResetEmergency() {
   std::lock_guard<std::mutex> lock(mu);
   if (!engine.emergency) return;
   engine.emergency = false;
-  engine.armed = false;
   engine.Stop(Now());
   if (ready) Write();
 }
 void Stop() {
   std::lock_guard<std::mutex> lock(mu);
-  engine.armed = false;
   if (engine.Moving())
     stop_reason = "stop command/button/obstacle";
   engine.Stop(Now());
@@ -287,6 +291,50 @@ bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse,
            left_motor, right_motor, reverse, duty, duty * pwm_max / 100, configured, duration_ms);
   return true;
 }
+bool HandleSerial(std::string_view line) {
+  const std::pair<std::string_view, teo::Action> moves[] = {
+      {"TEO_MOTOR_FORWARD", teo::Action::Forward},
+      {"TEO_MOTOR_BACKWARD", teo::Action::Backward},
+      {"TEO_MOTOR_LEFT", teo::Action::Left},
+      {"TEO_MOTOR_RIGHT", teo::Action::Right}};
+  const auto split = line.find(' ');
+  for (const auto &[name, action] : moves) {
+    if (line.substr(0, split) != name) continue;
+    int duty = 40;
+    int64_t duration = 2000;
+    if (split != std::string_view::npos) {
+      const auto args = line.substr(split + 1);
+      const char *end = args.data() + args.size();
+      const auto first = std::from_chars(args.data(), end, duty);
+      bool valid = first.ec == std::errc{} && first.ptr != end && *first.ptr == ' ';
+      if (valid) {
+        const auto last = std::from_chars(first.ptr + 1, end, duration);
+        valid = last.ec == std::errc{} && last.ptr == end;
+      }
+      if (!valid || (duty != 40 && duty != 75 && duty != 100) || duration <= 0) {
+        ESP_LOGI("TeoMotor", "Serial: %.*s [40/75/100 duration_ms]", int(name.size()), name.data());
+        return true;
+      }
+    }
+    std::lock_guard<std::mutex> lock(mu);
+    const char *block = nullptr;
+#ifndef TEO_HOST_TEST
+    block = TeoFull::MotionBlock();
+#endif
+    if (!ready || block || engine.Moving() || engine.fault || engine.emergency ||
+        engine.inhibited || !engine.Start({action, duration, duty}, Now(), true)) {
+      ESP_LOGI("TeoMotor", "Serial motion rejected: %s", block ? block : "motor unavailable");
+      return true;
+    }
+    engine.Invalidate();
+    last_reject = "";
+    motion_started = Now();
+    ESP_LOGI("TeoMotor", "Serial %.*s duty=%d%% duration=%lld ms at 500Hz",
+             int(name.size()), name.data(), duty, static_cast<long long>(duration));
+    return true;
+  }
+  return false;
+}
 void Listen(bool on) {
   std::lock_guard<std::mutex> lock(mu);
   engine.Listen(on, Now());
@@ -323,8 +371,7 @@ void Stt(const std::string &text) {
     const bool stopping = action == teo::Action::Stop || action == teo::Action::Emergency ||
                           action == teo::Action::Lock;
     const bool allowed = stopping || action == teo::Action::Status ||
-        (ready && !block && !engine.emergency && !engine.fault && !engine.inhibited &&
-         (engine.armed || action == teo::Action::Unlock));
+        (ready && !block && !engine.emergency && !engine.fault && !engine.inhibited);
     if (stopping)
       stop_reason = action == teo::Action::Emergency ? "dung_khan_cap_giong_noi" : "voice stop";
     const bool was_moving = engine.Moving();
@@ -337,7 +384,6 @@ void Stt(const std::string &text) {
                     engine.emergency ? "dung_khan_cap_giong_noi" :
                     engine.inhibited ? "dang_bao_tri_hoac_kiem_thu" :
                     block ? block :
-                    !engine.armed && action != teo::Action::Unlock ? "khoa_dieu_khien" :
                     "lenh_bi_tu_choi";
     if (executed && !was_moving && engine.Moving()) {
       motion_started = now;
@@ -347,8 +393,8 @@ void Stt(const std::string &text) {
     }
     if (executed) last_reject = "";
     if (action == teo::Action::Unlock || action == teo::Action::Lock || action == teo::Action::Emergency)
-      ESP_LOGI("TeoMotor", "Lock action=%d accepted=%d armed=%d emergency=%d reason=%s",
-               int(action), executed, engine.armed, engine.emergency, last_reject);
+      ESP_LOGI("TeoMotor", "Lock action=%d accepted=%d emergency=%d reason=%s",
+               int(action), executed, engine.emergency, last_reject);
     if (ready)
       Write();
     report_reject = last_reject[0] != 0;
@@ -387,15 +433,53 @@ std::string Status() {
 void RegisterTools() {
   auto &m = McpServer::GetInstance();
   m.AddTool("self.motor.execute",
-            "Thực thi đúng lệnh motor vừa nhận qua STT: tiến, lùi, quay "
-            "trái/phải, mở/khóa motor, dừng khẩn cấp, tốc độ 1/2/3 (40/75/100%), thời gian hoặc liên tục. Xác nhận mở khóa chỉ khi trạng thái là da_mo_khoa. "
-            "Lệnh motor đã được xử lý trực tiếp từ STT mới; tool chỉ đọc xác "
-            "nhận PWM thực, tránh quyền MCP bị hết hạn khi AI nói; không tự "
-            "suy diễn hoặc thử lại khi bị từ chối. Không có encoder.",
-            PropertyList(), [](const PropertyList &) -> ReturnValue {
-              return std::string("Đọc kết quả lệnh STT đã xử lý tại robot; MCP "
-                                 "không tự tạo lệnh mới. ") +
-                     Status();
+            "Chỉ gọi khi người dùng trực tiếp yêu cầu motor, không gọi từ câu hỏi, phủ định, "
+            "trích dẫn, tiếng nền hoặc câu trả lời của AI. Chuyển cách nói tự nhiên thành plan: "
+            "move forward, move backward, turn left, turn right, speed up, slow down, "
+            "speed 1/2/3. Ví dụ 'move forward 3 seconds @75;turn left 1 second'. "
+            "Mỗi bước trước bước cuối cần thời gian. Muốn kết thúc bằng dừng thì đặt thời "
+            "gian cho cả bước cuối, không gửi stop ngay. Khi yêu cầu 'làm lại' dùng repeat; "
+            "khi yêu cầu chạy thêm nhập 'extend 5 seconds' theo thời gian thực tế. "
+            "Dừng ngay dùng self.motor.stop. Không suy diễn góc quay, không encoder. "
+            "Chỉ báo PWM đã xuất nếu trạng thái cho thấy PWM khác 0.",
+            PropertyList({Property("plan", kPropertyTypeString)}),
+            [](const PropertyList &p) -> ReturnValue {
+              const auto text = p["plan"].value<std::string>();
+              auto plan = teo::ParsePlan(text);
+              std::lock_guard<std::mutex> lock(mu);
+              const auto now = Now();
+#ifndef TEO_HOST_TEST
+              if (p["_teo_ticket"].value<std::string>() != std::to_string(engine.generation))
+                return std::string("Lượt lệnh motor đã hết hiệu lực.");
+#endif
+              if (!engine.mcp_intent || !engine.grant)
+                return std::string("Không phát lệnh MCP mới. Trạng thái sau STT: ") + StatusLocked();
+              const char *block = nullptr;
+#ifndef TEO_HOST_TEST
+              block = TeoFull::MotionBlock();
+#endif
+              const bool safe = ready && !block && !engine.emergency && !engine.fault && !engine.inhibited;
+              if (text == "repeat" && teo::IsDrive(engine.previous_drive.action)) {
+                plan.steps[0] = engine.previous_drive;
+                plan.count = 1;
+              }
+              if (text.compare(0, 7, "extend ") == 0) {
+                const auto c = teo::Parse("move forward " + text.substr(7));
+                const bool extend = engine.online && now <= engine.grant_until && safe &&
+                    engine.Moving() && !engine.diagnostic && !engine.queued.count &&
+                    now < engine.deadline && c.action == teo::Action::Forward && c.ms > 0 &&
+                    c.ms < INT64_MAX - engine.deadline;
+                engine.InvalidateGrant();
+                if (!extend) return std::string("Không thể gia hạn lệnh motor hiện tại.");
+                engine.deadline += c.ms;
+                return std::string("Đã gia hạn thời hạn PWM. ") + StatusLocked();
+              }
+              if (!engine.ExecutePlan(plan, engine.generation, now, safe))
+                return std::string("Lệnh motor bị từ chối: ") +
+                       (block ? block : "plan không hợp lệ, đã hết hạn hoặc motor chưa sẵn sàng");
+              last_reject = "";
+              if (!motion_started && engine.Moving()) motion_started = now;
+              return std::string("Firmware đã chấp nhận lệnh. ") + StatusLocked();
             });
   m.AddTool("self.motor.stop", "Dừng motor ngay; xóa mọi quyền chạy đang chờ.",
             PropertyList(), [](const PropertyList &) -> ReturnValue {

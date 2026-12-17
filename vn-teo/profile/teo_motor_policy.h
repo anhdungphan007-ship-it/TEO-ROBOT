@@ -1,5 +1,7 @@
 #pragma once
 #include <algorithm>
+#include <array>
+#include <string_view>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -22,7 +24,7 @@ enum class Action {
 struct Command {
   Action action = Action::None;
   int64_t ms = -1;
-  int speed = 25;
+  int speed = 0;
 };
 // Deliberately closed grammar: unknown, questions, negations and quotations
 // fail closed. STT can punctuate an imperative with a full stop. Never strip
@@ -144,7 +146,7 @@ inline Command Parse(std::string s) {
            s == "turn right" || s == "quay phai")
     c.action = Action::Right;
   else if (s == "dừng" || s == "dừng ngay" || s == "dừng lại" || s == "stop" ||
-           s == "stop now" || s == "dung" || s == "dung lai")
+           s == "đứng im" || s == "thôi không chạy nữa" || s == "stop now" || s == "dung" || s == "dung lai")
     c.action = Action::Stop;
   else if (s == "dừng khẩn cấp" || s == "dung khan cap" || s == "emergency stop")
     c.action = Action::Emergency;
@@ -186,10 +188,61 @@ inline Command Parse(std::string s) {
     c.ms = 200;
   return c;
 }
+inline bool IsDrive(Action action) {
+  return action == Action::Forward || action == Action::Backward ||
+         action == Action::Left || action == Action::Right;
+}
+inline bool MotorIntent(const std::string &text) {
+  const auto s = Normalize(text);
+  for (const auto word : {"?", "\"", "'", "không ", "khong ", " không", " khong", "đừng ", "dung co ",
+                          "ví dụ", "giả sử", "nếu ", "don't ", "do not ", "how "})
+    if (s.find(word) != std::string::npos)
+      return false;
+  for (std::string_view start : {"tiến", "tien", "lùi", "lui", "xoay", "quay", "chạy", "chay",
+                                 "nhích", "đi tới", "de xe", "rẽ", "tăng tốc", "giảm tốc",
+                                 "tiếp tục chạy", "làm lại như vừa rồi", "move", "turn"})
+    if (s == start || (s.compare(0, start.size(), start) == 0 &&
+                      s.size() > start.size() && s[start.size()] == ' '))
+      return true;
+  return false;
+}
+struct Plan {
+  std::array<Command, 4> steps{};
+  size_t count = 0;
+};
+inline Plan ParsePlan(const std::string &text) {
+  if (text.size() > 160) return {};
+  Plan plan;
+  size_t start = 0;
+  for (;;) {
+    const auto end = text.find(';', start);
+    auto step = text.substr(start, end - start);
+    // Optional explicit speed for each drive step.
+    const auto speed_at = step.find(" @");
+    int speed = 0;
+    if (speed_at != std::string::npos) {
+      const auto speed_text = step.substr(speed_at + 2);
+      speed = speed_text == "40" ? 40 : speed_text == "75" ? 75 : speed_text == "100" ? 100 : 0;
+      if (!speed) return {};
+      step.resize(speed_at);
+    }
+    auto c = Parse(step);
+    if (IsDrive(c.action)) c.speed = speed;
+    else if (speed || plan.count || end != std::string::npos ||
+             (c.action != Action::Faster && c.action != Action::Slower &&
+              c.action != Action::Speed && c.action != Action::Status))
+      return {};
+    if (plan.count == plan.steps.size() || (end != std::string::npos && c.ms <= 0))
+      return {};
+    plan.steps[plan.count++] = c;
+    if (end == std::string::npos) return plan;
+    start = end + 1;
+  }
+}
 struct Engine {
   bool inhibited = false, online = false, listening = false, fault = false,
        grant = false, vad = false, seen = false;
-  bool armed = false, emergency = false;
+  bool emergency = false;
   int direction_left = 0, direction_right = 0;
   int speed = 40, left = 0, right = 0, target_left = 0, target_right = 0;
   int trim_left = 100, trim_right = 100;
@@ -199,6 +252,10 @@ struct Engine {
           dead_until = 0, stopped_at = 0, turn_end = 0;
   uint64_t generation = 1;
   Command command;
+  Command previous_drive;
+  Plan queued;
+  size_t next_step = 0;
+  bool mcp_intent = false;
   Action active_action = Action::None;
   static int Sign(int n) { return (n > 0) - (n < 0); }
   bool diagnostic = false;
@@ -206,6 +263,7 @@ struct Engine {
   void Invalidate() {
     turn_end = 0;
     grant = false;
+    mcp_intent = false;
     vad = false;
     seen = false;
     ++generation;
@@ -219,13 +277,15 @@ struct Engine {
       stopped_at = now;
     left = right = target_left = target_right = 0;
     deadline = 0;
+    queued = {};
+    next_step = 0;
     diagnostic = false;
     active_action = Action::None;
     Invalidate();
   }
   void Session(bool open, int64_t now) {
     Stop(now);
-    armed = false;
+    previous_drive = {};
     online = open;
     listening = false;
   }
@@ -240,8 +300,7 @@ struct Engine {
       quiet_until = std::max(quiet_until, now + 1500);
     } else { // A server TTS header may arrive before STT; actual DAC output
              // still invalidates the turn.
-      grant = false;
-      ++generation;
+      if (!mcp_intent) InvalidateGrant();
       turn_end = now + 1000;
     }
   }
@@ -281,13 +340,13 @@ struct Engine {
   }
   void InvalidateGrant() {
     grant = false;
+    mcp_intent = false;
     ++generation;
   }
   bool Stt(const std::string &text, int64_t now) {
     auto parsed = Parse(text);
     if (parsed.action == Action::Emergency || parsed.action == Action::Stop ||
         parsed.action == Action::Lock) {
-      if (parsed.action != Action::Stop) armed = false;
       if (parsed.action == Action::Emergency) emergency = true;
       Stop(now);
       command = parsed;
@@ -298,11 +357,10 @@ struct Engine {
     seen = true;
     InvalidateGrant();
     command = parsed;
-    if (command.action == Action::None)
-      return false;
-    grant = true;
+    mcp_intent = parsed.action == Action::None && MotorIntent(text);
+    grant = parsed.action != Action::None || mcp_intent;
     grant_until = now + 5000;
-    return true;
+    return command.action != Action::None;
   }
   void Targets() {
     const int duty = active_action == Action::TestLeft || active_action == Action::TestRight
@@ -319,13 +377,7 @@ struct Engine {
       return true;
     if (fault || inhibited || emergency || !safe)
       return false;
-    if (c.action == Action::Unlock) {
-      if (Moving()) return false;
-      armed = true;
-      return true;
-    }
-    if (!armed)
-      return false;
+    if (c.action == Action::Unlock) return true; // Compatibility: no ordinary lock.
     if (c.action == Action::Faster || c.action == Action::Slower || c.action == Action::Speed) {
       speed = c.action == Action::Speed ? c.speed :
           c.action == Action::Faster ? (speed < 40 ? 40 : speed < 75 ? 75 : 100) :
@@ -335,6 +387,9 @@ struct Engine {
     }
     if (Moving())
       return false; // No queue, replacement or duration accumulation.
+    return Start(c, now);
+  }
+  bool Start(Command c, int64_t now, bool serial = false) {
     int l = 0, r = 0;
     switch (c.action) {
     case Action::TestLeft:
@@ -371,11 +426,17 @@ struct Engine {
     dead_until = reverse ? std::max(now, stopped_at + 150) : now;
     if (c.ms >= 0 && c.ms >= INT64_MAX - dead_until)
       return false;
+    diagnostic = serial;
     direction_left = l;
     direction_right = r;
     active_action = c.action;
     Targets();
+    if (c.speed) {
+      target_left = direction_left * c.speed * trim_left / 100;
+      target_right = direction_right * c.speed * trim_right / 100;
+    }
     deadline = c.ms == -1 ? INT64_MAX : dead_until + c.ms;
+    if (!serial && IsDrive(c.action)) previous_drive = c;
     return true;
   }
   bool StartDiagnostic(bool left_motor, int duty, int64_t now) {
@@ -396,10 +457,32 @@ struct Engine {
     active_action = left_motor ? Action::TestLeft : Action::TestRight;
     return true;
   }
+  bool ExecutePlan(Plan plan, uint64_t ticket, int64_t now, bool safe) {
+    if (!mcp_intent || !grant || ticket != generation || now > grant_until || !online)
+      return false;
+    if (!plan.count) { InvalidateGrant(); return false; }
+    command = plan.steps[0];
+    if (!Execute(ticket, now, safe)) return false;
+    if (plan.count > 1) {
+      queued = plan;
+      next_step = 1;
+    }
+    return true;
+  }
   void Tick(int64_t now) {
     if (!Moving()) return;
-    if (inhibited || (!online && !diagnostic) || fault || emergency || now >= deadline) {
+    if (inhibited || (!online && !diagnostic) || fault || emergency) {
       Stop(now);
+      return;
+    }
+    if (now >= deadline) {
+      const auto plan = queued;
+      const auto next = next_step;
+      Stop(now);
+      if (next < plan.count && Start(plan.steps[next], now)) {
+        queued = plan;
+        next_step = next + 1;
+      }
       return;
     }
     if (!deadline || now < dead_until)

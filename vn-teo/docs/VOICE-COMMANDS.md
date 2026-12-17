@@ -1,14 +1,7 @@
-# Lệnh motor v1.2.2
+# Điều khiển motor qua Xiaozhi
 
-| Tiếng Việt | English |
-|---|---|
-| Mở khóa motor / Mở khóa động cơ | Unlock motor |
-| Khóa motor | Lock motor |
-| Tiến / Lùi / Quay trái / Quay phải | Move forward / Move backward / Turn left / Turn right |
-| Tiến 5 giây / Lùi 10 giây / Quay trái 3 giây | Move forward for 5 seconds / Move backward for 10 seconds / Turn left for 3 seconds |
-| Tiến liên tục / Lùi liên tục | Move forward continuously / Move backward continuously |
-| Dừng / Dừng lại / Dừng khẩn cấp | Stop / Stop now / Emergency stop |
-| Tốc độ 1 / 2 / 3 | Speed 1 / 2 / 3 |
-| Nhanh hơn / Chậm lại | Speed up / Slow down |
+Dùng các câu rõ ý định như “chạy tới”, “de xe”, “xoay trái”, “quay sang phải”, “tăng tốc”, “chạy chậm lại” và “dừng lại”. Có thể yêu cầu “tiến 3 giây, sau đó quay trái 1 giây rồi dừng”. Các bước trước bước cuối cần thời gian rõ ràng. Quãng chạy và góc quay thực tế cần quan sát vì robot chưa có encoder.
 
-Mở khóa chỉ cấp quyền điều khiển, còn lệnh tiến/lùi/quay là lượt nói riêng. Mất phiên AI hoặc kích hoạt liên động khi đang chạy sẽ dừng motor. Tốc độ giữ trong phiên vận hành, mặc định 40% khi khởi động. “Nhích lên” giữ hành vi nhích 200 ms.
+“Chạy thêm 5 giây” gia hạn một lệnh chạy online còn hiệu lực và có thời hạn. “Làm lại như vừa rồi” dùng lại lệnh hướng gần nhất trong cùng phiên nếu motor đã dừng và mọi điều kiện an toàn còn đủ. “Dừng khẩn cấp” giữ chốt an toàn đến khi thao tác nút vật lý theo cơ chế hiện có.
+
+Firmware xác nhận chấp nhận lệnh, và chỉ báo PWM thực tế khi PWM đã được xuất. Việc Xiaozhi chọn đúng tham số MCP cần kiểm tra trên tài khoản và robot thật.

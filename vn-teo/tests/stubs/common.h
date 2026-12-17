@@ -39,7 +39,9 @@ inline const char*esp_err_to_name(int){return "test error";}
 class Settings{public:Settings(const char*,bool){}long GetInt(const char*,int d){return d;}};
 using ReturnValue=std::string;
 struct TestProperty {std::string text;template<typename T>T value()const{return text;}};
-struct PropertyList{TestProperty p;const TestProperty&operator[](const char*)const{return p;}};
+inline constexpr int kPropertyTypeString = 0;
+struct Property { Property(const char*, int) {} };
+struct PropertyList{TestProperty p; PropertyList() = default; PropertyList(TestProperty value) : p(value) {} PropertyList(std::initializer_list<Property>) {} const TestProperty&operator[](const char*)const{return p;}};
 class McpServer{public:std::map<std::string,std::function<ReturnValue(const PropertyList&)>> tools;static McpServer&GetInstance(){static McpServer x;return x;}void AddTool(std::string n,const char*,PropertyList,std::function<ReturnValue(const PropertyList&)>f){tools[n]=f;}};
 
 #define ESP_LOGI(...) ((void)0)

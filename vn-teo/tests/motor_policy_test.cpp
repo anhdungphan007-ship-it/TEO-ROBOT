@@ -13,7 +13,7 @@ int main(){
  assert(Parse("tiến 65 giây").ms==65000);
  assert(Parse("Turn left for 15 seconds").ms==15000);
  assert(Parse("tiến lên").ms==-1 && Parse("lùi liên tục").ms==-1);
- CommandAt(e,"tiến lên",1900);assert(!e.Execute(e.generation,1921));
+ CommandAt(e,"tiến lên",1900);assert(e.Execute(e.generation,1921));e.Stop(1922);
  CommandAt(e,"Mở khóa động cơ",1940);assert(!e.Execute(e.generation,1961,false));
  CommandAt(e,"Unlock motor",1970);assert(e.Execute(e.generation,1991));assert(!e.Moving());
  CommandAt(e,"nhích lên",2000);auto ticket=e.generation;assert(e.Execute(ticket,2050));assert(!e.Execute(ticket,2051));
@@ -39,7 +39,7 @@ int main(){
  auto deadline=e.deadline;
  CommandAt(e,"tốc độ 3",18290);assert(e.Execute(e.generation,18311));assert(e.deadline==deadline && e.target_right==-100);
  e.Tick(50000);assert(e.Moving());
- assert(e.Stt("Emergency stop",50100));assert(e.emergency&&!e.armed&&!e.Moving());
+ assert(e.Stt("Emergency stop",50100));assert(e.emergency&&!e.Moving());
  CommandAt(e,"unlock motor",50200);assert(!e.Execute(e.generation,50221));
  e.emergency=false;
  e.Stop(50300);assert(!e.Moving());
@@ -51,5 +51,23 @@ int main(){
  Engine echo;echo.Session(true,0);echo.Listen(true,0);echo.Vad(2000);echo.Listen(false,2100);echo.Speaker(2150);assert(!echo.Stt("tiến lên",2200));
  Engine stale;stale.Session(true,0);stale.Listen(true,0);stale.Vad(2000);stale.Listen(false,2100);assert(!stale.Stt("tiến lên",3200));
  Engine no_vad;no_vad.Session(true,0);no_vad.Listen(true,0);no_vad.Listen(false,2100);assert(!no_vad.Stt("tiến lên",2200));
+ Engine plan;
+ plan.Session(true,0);plan.Listen(true,0);
+ plan.Vad(1800);assert(!plan.Stt("chạy tới 3 giây rồi xoay trái",1810));
+ auto seq=ParsePlan("move forward 3 seconds @75;turn left 1 second");
+ assert(seq.count==2);
+ auto id=plan.generation;
+ assert(plan.ExecutePlan(seq,id,1820,true));
+ assert(!plan.ExecutePlan(seq,id,1821,true));
+ plan.Tick(1830);assert(plan.left==2&&plan.right==2);
+ plan.Tick(4820);assert(plan.left==0&&plan.right==0);
+ plan.Tick(4969);assert(plan.left==0);
+ plan.Tick(4970);assert(plan.left<0&&plan.right>0);
+ plan.Tick(5970);assert(!plan.Moving());
+ assert(!MotorIntent("chạy lên được không")&&!MotorIntent("không chạy"));
+ assert(!ParsePlan("move forward;turn left").count);
+ plan.Vad(6200);assert(!plan.Stt("chạy tới nhanh",6210));
+ assert(!plan.ExecutePlan(seq,plan.generation,6220,false));
+ assert(!plan.Moving());
  std::cout<<"PASS: boot, grammar, VAD/echo, replay, session, PWM/cap/ramp, independent deadline, STOP, reversal, calibration\n";
 }

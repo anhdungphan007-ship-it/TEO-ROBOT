@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <string_view>
 namespace TeoMotor {
 void Init();
 bool Idle();
@@ -12,6 +13,7 @@ void Stop();
 void ResetEmergency();
 bool StartSerialDiagnostic(bool left_motor, int duty, int hz = 500);
 bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse, int duty, int hz, int duration_ms = 500);
+bool HandleSerial(std::string_view line);
 void Listen(bool enabled);
 void Vad(bool speaking);
 void Stt(const std::string& text);
