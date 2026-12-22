@@ -7,6 +7,7 @@
 #include "teo_motor.h"
 #include "teo_motor_policy.h"
 #include "teo_sensor_policy.h"
+#include "teo_auto_policy.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -23,11 +24,13 @@
 namespace {
 std::atomic<bool> button_down{false}, halted{false}, sensor{true}, scan{false},
     online{false}, hardware_ok{false};
-std::atomic<int> distance{-1}, angle{90},
+std::atomic<int> distance{-1}, raw_distance{-1}, angle{90},
     range_block{int(teo_sensor::Block::Unknown)};
 std::atomic<int64_t> measured{0}, servo_at{0};
 std::atomic<size_t> dac{0};
 std::atomic<bool> clear_notice{false};
+std::atomic<int> auto_state{int(teo_auto::State::Off)}, left_cm{-1}, right_cm{-1};
+std::atomic<bool> auto_scan{false};
 bool servo_ready = false;
 std::atomic<int> scan_request{0};
 portMUX_TYPE echo_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -57,9 +60,13 @@ bool Servo(int a) {
   if (!servo_ready)
     return false;
   a = std::clamp(a, 30, 150);
+  portENTER_CRITICAL(&echo_mux);
+  echo_armed=false; echo_done=false; echo_risen=false;
+  portEXIT_CRITICAL(&echo_mux);
   range_block = int(teo_sensor::Block::Unknown);
   measured = 0;
   distance = -1;
+  raw_distance = -1;
   if (ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4,
                     teo_full::ServoDuty(a)) != ESP_OK ||
       ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4) != ESP_OK) {
@@ -71,6 +78,7 @@ bool Servo(int a) {
   range_block = int(teo_sensor::Block::Unknown);
   measured = 0;
   distance = -1;
+  raw_distance = -1;
   return true;
 }
 void StartPing() {
@@ -103,7 +111,7 @@ void LogRam() {
       unsigned(heap_caps_get_largest_free_block(dma)),
       unsigned(uxTaskGetNumberOfTasks()),
       unsigned(uxTaskGetStackHighWaterMark(nullptr)),
-      int(Application::GetInstance().GetDeviceState()), 0);
+      int(Application::GetInstance().GetDeviceState()), 1);
 }
 void LogTasks() {
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
@@ -133,6 +141,19 @@ void LogTasks() {
            unsigned(uxTaskGetStackHighWaterMark(nullptr)));
 #endif
 }
+bool StartAuto() {
+  if(!hardware_ok || !sensor || halted || button_down || scan || angle!=90 ||
+     !TeoFull::MotionAllowed()) return false;
+  return TeoMotor::AutoEnable();
+}
+std::string AutoStatus() {
+  char b[160];
+  snprintf(b,sizeof(b),"AUTO %s %s scan L=%d R=%d cm",
+    TeoMotor::AutoEnabled()?"ON":"OFF",
+    teo_auto::Name(static_cast<teo_auto::State>(auto_state.load())),
+    left_cm.load(),right_cm.load());
+  return b;
+}
 void Console(void *) {
   char line[512];
   for (;;) {
@@ -148,6 +169,17 @@ void Console(void *) {
         ESP_LOGI("TeoSystem", "%s", TeoFull::Status().c_str());
       continue;
     }
+    if (!strcmp(line,"TEO_AUTO_START")) {
+      ESP_LOGI("TeoAuto","%s",StartAuto()?"AUTO START":"AUTO rejected: motor/sensor unavailable");
+      continue;
+    }
+    if (!strcmp(line,"TEO_AUTO_STOP")) { TeoMotor::Stop(); continue; }
+    if (!strcmp(line,"TEO_AUTO_STATUS") || !strcmp(line,"TEO_SCAN_STATUS")) {
+      ESP_LOGI("TeoAuto","%s",AutoStatus().c_str()); continue;
+    }
+    if (!strcmp(line,"TEO_SENSOR_STATUS")) {
+      ESP_LOGI("TeoSensor","%s raw=%d",TeoFull::Status().c_str(),raw_distance.load()); continue;
+    }
     if (!strcmp(line, "HELP") || !strcmp(line, "TEO_HELP")) {
       puts("HELP | TEO_HELP | TEO_MOTOR_STATUS | TEO_MOTOR_STOP");
       puts("TEO_MOTOR_FORWARD | TEO_MOTOR_BACKWARD | TEO_MOTOR_LEFT | "
@@ -156,6 +188,7 @@ void Console(void *) {
            "[1..10000ms]]]");
       puts("TEO_SYSTEM_STATUS | TEO_RAM_STATUS | TEO_TASK_STATUS | "
            "TEO_AUDIO_STATUS");
+      puts("TEO_AUTO_START | TEO_AUTO_STOP | TEO_AUTO_STATUS | TEO_SENSOR_STATUS | TEO_SCAN_STATUS");
       puts("TEO_MIC_TEST | TEO_DAC_TEST 440/1000");
       continue;
     }
@@ -234,6 +267,10 @@ void Console(void *) {
 void Hardware(void *) {
   teo_full::Button key;
   teo_sensor::Guard range;
+  teo_auto::Navigator nav;
+  uint64_t nav_epoch=0;
+  int side_sample=-1, side_count=0;
+  int64_t side_stamp=-1, last_servo=-1;
   int64_t last_audio = 0, last_ping = -1000, last_view = 0, last_ram = 0,
           turn = 0;
   int step = 0;
@@ -264,6 +301,15 @@ void Hardware(void *) {
           []() { Application::GetInstance().PauseForMaintenance(); });
     }
     const bool moving = TeoMotor::Moving();
+    const auto epoch=TeoMotor::AutoEpoch();
+    const bool autonomous=TeoMotor::AutoEnabled();
+    if(epoch!=nav_epoch){nav={};nav_epoch=epoch;}
+    if(!autonomous && auto_scan.exchange(false)) {
+      scan=false; Servo(90); range.Invalid(); side_sample=-1; side_count=0; side_stamp=-1;
+    }
+    if(last_servo!=servo_at.load()){
+      last_servo=servo_at.load();range.Invalid();side_sample=-1;side_count=0;side_stamp=-1;
+    }
     bool done = false, timeout = false;
     uint32_t width = 0, stamp = 0;
     portENTER_CRITICAL(&echo_mux);
@@ -281,13 +327,20 @@ void Hardware(void *) {
     portEXIT_CRITICAL(&echo_mux);
     if (done) {
       const auto age_us = uint32_t(uint32_t(esp_timer_get_time()) - stamp);
-      if (age_us <= teo_sensor::EchoTimeoutUs && width >= 116 && width <= 23200)
-        range.Sample(int(width / 58), now - int64_t(age_us / 1000));
-      else
-        range.Invalid();
+      if (age_us <= teo_sensor::EchoTimeoutUs && width >= 116 && width <= 23200 &&
+          now-int64_t(age_us/1000)-servo_at.load()>=teo_auto::SettleMs) {
+        const int cm=int(width/58);
+        if(angle==90)range.Sample(cm,now-int64_t(age_us/1000));
+        else {side_sample=side_count?std::min(side_sample,cm):cm; if(++side_count>=2)side_stamp=now-int64_t(age_us/1000);}
+      } else {
+        range.Invalid();side_sample=-1;side_count=0;side_stamp=-1;
+        if(autonomous && now-servo_at.load()>=teo_auto::SettleMs) TeoMotor::Stop();
+      }
     }
-    if (timeout)
-      range.Invalid();
+    if (timeout) {
+      range.Invalid();side_sample=-1;side_count=0;side_stamp=-1;
+      if(autonomous)TeoMotor::Stop();
+    }
     const bool centered = sensor && hardware_ok && !scan && angle == 90 &&
                           now - servo_at.load() >= teo_sensor::SettleMs;
     const bool released = range.Tick(now, centered);
@@ -302,6 +355,7 @@ void Hardware(void *) {
     if (range.block != teo_sensor::Block::Clear)
       clear_notice = false;
     distance = range.cm;
+    raw_distance = range.raw_cm;
     measured = range.measured < 0 ? 0 : range.measured;
     const int previous = range_block.exchange(int(range.block));
     if (previous != int(range.block))
@@ -313,21 +367,54 @@ void Hardware(void *) {
                    range.measured < 0 ? -1 : now - range.measured));
     if (!range.Allowed(now, centered) && moving)
       TeoMotor::Stop();
-    if (sensor && hardware_ok &&
+    if (sensor && hardware_ok && now-servo_at.load()>=teo_auto::SettleMs &&
         now - last_ping >=
             (moving ? teo_sensor::MovingPingMs : teo_sensor::IdlePingMs)) {
       last_ping = now;
       StartPing();
     }
-    if (scan_request.exchange(0) && sensor && TeoMotor::Idle()) {
+    const bool side=angle!=90;
+    const int64_t stamp2=side?side_stamp:range.measured;
+    const bool fresh=stamp2>=0 && stamp2<=now && now-stamp2<=teo_sensor::StaleMs;
+    const auto output=nav.Tick(now,{TeoMotor::AutoEnabled(),range.Allowed(now,centered),
+      fresh,TeoMotor::Moving(),side?side_sample:range.cm,side?side_sample:range.raw_cm,stamp2});
+    const int prev_auto=auto_state.exchange(int(nav.state));
+    left_cm=nav.left;right_cm=nav.right;
+    if(prev_auto!=int(nav.state) && nav.state!=teo_auto::State::Off) {
+      const char *label=nav.state==teo_auto::State::Forward?"Tự hành: tiến":
+        nav.state==teo_auto::State::LeftScan?"Tự hành: quét trái":
+        nav.state==teo_auto::State::RightScan?"Tự hành: quét phải":
+        nav.state==teo_auto::State::Turn?"Tự hành: đổi hướng":
+        nav.state==teo_auto::State::Blocked?"Tự hành: bị chặn":"Tự hành: kiểm tra đường";
+      TeoFace::Priority(label,1200);
+    }
+    using teo_auto::Output;
+    if(output==Output::Abort || (autonomous && (!hardware_ok || halted || button_down || !sensor))){
+      TeoMotor::Stop();
+      TeoFace::Priority("Tự hành dừng – đường/cảm biến không an toàn",3500);
+    } else if(TeoMotor::AutoEnabled()) {
+      bool ok=true;
+      if(output==Output::LeftServo || output==Output::RightServo || output==Output::CenterServo){
+        TeoMotor::AutoBrake();
+        auto_scan=true;
+        scan=output!=Output::CenterServo;
+        ok=Servo(output==Output::LeftServo?30:output==Output::RightServo?150:90);
+        range.Invalid();side_sample=-1;side_count=0;side_stamp=-1;
+      } else if(output==Output::Forward || output==Output::TurnLeft || output==Output::TurnRight) {
+        ok=TeoMotor::AutoDrive(output==Output::Forward?0:output==Output::TurnLeft?-1:1);
+      }
+      if(!ok)TeoMotor::Stop();
+    }
+    if (autonomous)scan_request=0;
+    if (!autonomous && scan_request.exchange(0) && sensor && TeoMotor::Idle()) {
       scan = true;
       step = 0;
       turn = now;
       Servo(30);
     }
-    if (scan && (!sensor || !TeoMotor::Idle()))
+    if (!autonomous && scan && (!sensor || !TeoMotor::Idle()))
       scan = false;
-    if (scan && now - turn >= 500) {
+    if (!autonomous && scan && now - turn >= 500) {
       step++;
       Servo(step == 1 ? 90 : step == 2 ? 150 : 90);
       if (step >= 3)
@@ -425,6 +512,7 @@ const char *MotionBlock() {
     return "vat_can_hoac_cho_thong_thoang_1s";
   return nullptr;
 }
+bool FrontNear() { return distance<=teo_auto::AvoidCm || raw_distance<=teo_auto::AvoidCm; }
 bool MotionAllowed() { return MotionBlock() == nullptr; }
 void StateChanged(int state) {
   TeoFace::State(state == kDeviceStateListening    ? TeoFace::Listening
@@ -452,13 +540,13 @@ size_t DacCount() { return dac; }
 std::string Status() {
   char b[224];
   const char *block = MotionBlock();
-  snprintf(b, sizeof(b), "TÈO v1.2.5 | HC:%dcm servo:%d | %s | AI:%s | I2S:%u",
+  snprintf(b, sizeof(b), "TÈO v2.0.0 | HC:%dcm servo:%d | %s | AI:%s | I2S:%u",
            distance.load(), angle.load(), block ? block : "Sẵn sàng",
            online ? "online" : "offline", unsigned(dac.load()));
-  return b;
+  return std::string(b)+" | "+AutoStatus();
 }
 bool TakeReadyNotice() {
-  return clear_notice.load() && online && !MotionBlock() &&
+  return !TeoMotor::AutoEnabled() && clear_notice.load() && online && !MotionBlock() &&
          TeoMotor::ReadyForCommand() && clear_notice.exchange(false);
 }
 std::string GreetingText() {
@@ -480,7 +568,11 @@ std::string GreetingText() {
 }
 void Observe(const std::string &text) {
   const auto s = teo::Normalize(text);
-  if (!TeoMotor::Idle())
+  if(s=="đi khám phá" || s=="bật tự hành" || s=="tiếp tục tự hành" || s=="cho phép tiếp tục"){
+    if(StartAuto())TeoFace::Priority("Đã bật tự hành",2000);
+    return;
+  }
+  if (TeoMotor::AutoEnabled() || !TeoMotor::Idle())
     return;
   if (s == "servo quay trái") {
     scan = false;
@@ -498,6 +590,12 @@ void Observe(const std::string &text) {
 }
 void RegisterTools() {
   auto &m = McpServer::GetInstance();
+  m.AddTool("self.auto.start","Tự hành chỉ bắt đầu từ STT trực tiếp: bật tự hành/đi khám phá/tiếp tục tự hành; tool chỉ xác nhận, không tự cấp quyền.",
+    PropertyList(),[](const PropertyList&)->ReturnValue{return AutoStatus();});
+  m.AddTool("self.auto.stop","Dừng tự hành ngay và xóa quyền chạy; phải được phép lại.",
+    PropertyList(),[](const PropertyList&)->ReturnValue{TeoMotor::Stop();return AutoStatus();});
+  m.AddTool("self.auto.status","Trạng thái tự hành và quét.",PropertyList(),
+    [](const PropertyList&)->ReturnValue{return AutoStatus();});
   m.AddTool("self.teo.status",
             "Trạng thái thực cảm biến/servo/khóa/I2S. Không có encoder hoặc "
             "phản hồi vị trí servo.",
@@ -509,7 +607,7 @@ void RegisterTools() {
             "chặn di chuyển.",
             PropertyList({Property("angle", kPropertyTypeInteger, 30, 150)}),
             [](const PropertyList &p) -> ReturnValue {
-              if (!TeoMotor::Idle())
+              if (TeoMotor::AutoEnabled() || !TeoMotor::Idle())
                 throw std::runtime_error("Cần dừng motor");
               scan = false;
               TeoMotor::Stop();
@@ -528,6 +626,7 @@ void RegisterTools() {
               range_block = int(teo_sensor::Block::Unknown);
               measured = 0;
               distance = -1;
+  raw_distance = -1;
               if (sensor) {
                 gpio_intr_enable(GPIO_NUM_40);
                 Servo(90);
@@ -539,7 +638,7 @@ void RegisterTools() {
             "Quét30/90/150 độ khi đã dừng; không tự lái, chỉ mở đường khi về90 "
             "và dữ liệu thông thoáng1giây.",
             PropertyList(), [](const PropertyList &) -> ReturnValue {
-              if (!TeoMotor::Idle() || !sensor)
+              if (TeoMotor::AutoEnabled() || !TeoMotor::Idle() || !sensor)
                 throw std::runtime_error("Cần dừng motor và cảm biến bật");
               TeoMotor::Stop();
               scan_request = 1;

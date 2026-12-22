@@ -72,6 +72,15 @@ for forbidden in ('TeoOta::', 'esp_ota_begin', 'esp_ota_write', 'esp_ota_set_boo
 for forbidden in (b'teo_signed_ota', b'self.ota.', b'self.upgrade_firmware',
                   b'/releases/latest/download/manifest.json', b'self.media.', b'self.music.', b'self.radio.', b'self.sdmusic.', b'teo_media_control', b'display_fft', b'soundcloud.com', b'archive.org/advancedsearch'):
     assert forbidden not in app, forbidden
+# Raw merged image is for explicit recovery only: FF padding spans NVS and otadata.
+# Normal updates continue to use app-only and do not erase these ranges.
+merged=bytearray(b'\xff'*(0x20000+len(app)))
+for addr,name in expected.items():
+    data=(out/name).read_bytes()
+    merged[addr:addr+len(data)]=data
+(out/'merged.bin').write_bytes(merged)
+report['merged_recovery_only']=True
+report['merged_overwrites_nvs']=True
 for name in ('bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin'):
     (out / name).unlink()
 (out / 'FLASH-OFFSETS.json').write_text(json.dumps({
@@ -95,7 +104,7 @@ report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500,
               elf_sha256=hashlib.sha256(elf.read_bytes()).hexdigest())
 from memory_report import create
 memory=create(out,elf,baseline,version)
-report.update(media_removed=True,fixed_display=[160,128],sensor_default_enabled=True,obstacle_stop_cm=10,obstacle_release_valid_ms=1000,automatic_obstacle_replay=False,hardware_tested=False,memory_static_before=memory['before'],memory_static_after=memory['after'])
+report.update(media_removed=True,fixed_display=[160,128],sensor_default_enabled=True,obstacle_stop_cm=10,autonomous_avoid_cm=30,autonomous_default_enabled=False,obstacle_release_valid_ms=1000,automatic_obstacle_replay=False,hardware_tested=False,memory_static_before=memory['before'],memory_static_after=memory['after'])
 # Preserve shared audio/display versions, not whatever the registry serves today.
 import yaml
 shared=json.loads((vn/'teo-shared-dependencies.json').read_text());resolved=yaml.safe_load((vn/'dependencies.lock').read_text())['dependencies']

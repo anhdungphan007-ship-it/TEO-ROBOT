@@ -7,6 +7,7 @@
 #include "mcp_server.h"
 #include "settings.h"
 #include "teo_motor_policy.h"
+#include "teo_auto_policy.h"
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <esp_event.h>
@@ -25,6 +26,8 @@ std::mutex mu;
 teo::Engine engine;
 esp_timer_handle_t timer = nullptr;
 bool ready = false;
+bool auto_enabled = false;
+uint64_t auto_epoch=0;
 int maintenance_owner = 0;
 const char *last_reject = "";
 int64_t Now() { return esp_timer_get_time() / 1000; }
@@ -62,6 +65,7 @@ void Write() {
   }
   if (failed) {
     engine.fault = true;
+    auto_enabled = false;
     stop_reason = "LEDC error";
     engine.Stop(Now());
     for (int i = 0; i < 4; i++)
@@ -76,12 +80,22 @@ void Tick(void *) {
   if (engine.Moving()) {
     if (const char *block = TeoFull::MotionBlock()) {
       stop_reason = block;
+      auto_enabled = false;
       engine.Stop(now);
     }
   }
 #endif
-  if (engine.Moving() && now >= engine.deadline)
+  if (engine.Moving() && now >= engine.deadline) {
+    if(auto_enabled && engine.active_action==teo::Action::Forward) auto_enabled=false;
     stop_reason = "deadline";
+  }
+#ifndef TEO_HOST_TEST
+  if (auto_enabled && engine.Moving() && engine.active_action == teo::Action::Forward &&
+      TeoFull::FrontNear()) {
+    engine.Stop(now);
+    stop_reason = "auto avoid 30cm";
+  }
+#endif
   engine.Tick(now);
   Write();
   static int64_t last_log = 0;
@@ -155,6 +169,7 @@ bool BeginMaintenance(int owner) {
   std::lock_guard<std::mutex> lock(mu);
   if (maintenance_owner)
     return false;
+  auto_enabled = false;
   maintenance_owner = owner;
   engine.inhibited = true;
   stop_reason = "maintenance";
@@ -235,7 +250,7 @@ void Init() {
 }
 void Session(bool open) {
   std::lock_guard<std::mutex> lock(mu);
-  if (engine.diagnostic && engine.Moving()) {
+  if (auto_enabled || (engine.diagnostic && engine.Moving())) {
     engine.online = open;
     engine.listening = false;
     engine.previous_drive = {};
@@ -256,11 +271,43 @@ void ResetEmergency() {
 }
 void Stop() {
   std::lock_guard<std::mutex> lock(mu);
+  auto_enabled = false;
   if (engine.Moving())
     stop_reason = "stop command/button/obstacle";
   engine.Stop(Now());
   if (ready)
     Write();
+}
+bool AutoEnable() {
+  std::lock_guard<std::mutex> lock(mu);
+  if (auto_enabled) return true;
+  if (!ready || engine.fault || engine.emergency || engine.inhibited || engine.Moving()) return false;
+  engine.Invalidate();
+  auto_enabled = true;
+  ++auto_epoch;
+  return true;
+}
+bool AutoEnabled() { std::lock_guard<std::mutex> lock(mu); return auto_enabled; }
+uint64_t AutoEpoch() { std::lock_guard<std::mutex> lock(mu); return auto_epoch; }
+void AutoBrake() {
+  std::lock_guard<std::mutex> lock(mu);
+  engine.Stop(Now());
+  if (ready) Write();
+}
+bool AutoDrive(int direction) {
+  std::lock_guard<std::mutex> lock(mu);
+  if (!auto_enabled || !ready || engine.fault || engine.emergency || engine.inhibited) return false;
+#ifndef TEO_HOST_TEST
+  if (!TeoFull::MotionAllowed() || (direction==0 && TeoFull::FrontNear())) return false;
+#endif
+  if (engine.Moving()) {
+    if (direction!=0 || engine.active_action!=teo::Action::Forward) return false;
+    engine.deadline=Now()+teo_auto::PulseMs;
+    return true;
+  }
+  const auto action=direction==0?teo::Action::Forward:direction<0?teo::Action::Left:teo::Action::Right;
+  // Bounded local commands use the same signed PWM and dead time, not an AI session grant.
+  return engine.Start({action,direction==0?teo_auto::PulseMs:teo_auto::TurnMs,teo_auto::Duty},Now(),true);
 }
 bool StartSerialDiagnostic(bool left_motor, int duty, int hz) {
   return StartSerialDiagnostic(left_motor, !left_motor, false, duty, hz);
@@ -273,7 +320,7 @@ bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse,
     return false;
 #endif
   const auto now = Now();
-  if ((hz != 500 && hz != 1000 && hz != 5000 && hz != 15000) ||
+  if (auto_enabled || (hz != 500 && hz != 1000 && hz != 5000 && hz != 15000) ||
       !ready || !engine.StartDiagnostic(left_motor, right_motor, reverse, duty, now, duration_ms))
     return false;
   if (ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0, hz) != ESP_OK) {
@@ -323,7 +370,7 @@ bool HandleSerial(std::string_view line) {
 #ifndef TEO_HOST_TEST
     block = TeoFull::MotionBlock();
 #endif
-    if (!ready || block || engine.Moving() || engine.fault || engine.emergency ||
+    if (auto_enabled || !ready || block || engine.Moving() || engine.fault || engine.emergency ||
         engine.inhibited || !engine.Start({action, duration, duty}, Now(), true)) {
       ESP_LOGI("TeoMotor", "Serial motion rejected: %s", block ? block : "motor unavailable");
       return true;
@@ -353,6 +400,14 @@ void Vad(bool speaking) {
   active = speaking;
 }
 void Stt(const std::string &text) {
+#ifndef TEO_HOST_TEST
+  const auto normalized=teo::Normalize(text);
+  if(normalized=="dừng để trò chuyện" || normalized=="dừng để nói chuyện" ||
+     normalized=="tạm dừng tự hành" || normalized=="tắt tự hành") {
+    Stop();
+    return;
+  }
+#endif
   [[maybe_unused]] bool fresh = false;
   [[maybe_unused]] bool service_turn = false;
   [[maybe_unused]] bool report_reject = false;
@@ -373,7 +428,8 @@ void Stt(const std::string &text) {
     const bool stopping = action == teo::Action::Stop || action == teo::Action::Emergency ||
                           action == teo::Action::Lock;
     const bool allowed = stopping || action == teo::Action::Status ||
-        (ready && !block && !engine.emergency && !engine.fault && !engine.inhibited);
+        (!auto_enabled && ready && !block && !engine.emergency && !engine.fault && !engine.inhibited);
+    if (stopping) auto_enabled = false;
     if (stopping)
       stop_reason = action == teo::Action::Emergency ? "dung_khan_cap_giong_noi" : "voice stop";
     const bool was_moving = engine.Moving();
@@ -460,7 +516,7 @@ void RegisterTools() {
 #ifndef TEO_HOST_TEST
               block = TeoFull::MotionBlock();
 #endif
-              const bool safe = ready && !block && !engine.emergency && !engine.fault && !engine.inhibited;
+              const bool safe = !auto_enabled && ready && !block && !engine.emergency && !engine.fault && !engine.inhibited;
               if (text == "repeat" && teo::IsDrive(engine.previous_drive.action)) {
                 plan.steps[0] = engine.previous_drive;
                 plan.count = 1;

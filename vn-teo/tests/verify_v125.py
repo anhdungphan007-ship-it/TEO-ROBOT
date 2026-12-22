@@ -4,13 +4,17 @@ import hashlib,json,subprocess,sys,tempfile,re
 r=Path(__file__).resolve().parents[1];vn=Path(sys.argv[1]);m=vn/'main';b=m/'boards/bread-compact-wifi-lcd'
 def compact(s):return ''.join(s.split())
 with tempfile.TemporaryDirectory()as tmp:
- for name in ('motor_driver','motor_policy','face_pcm','audio_ota','smart_sensor'):
+ for name in ('motor_driver','motor_policy','face_pcm','audio_ota','smart_sensor','auto_policy','auto_driver'):
   out=Path(tmp)/name
   subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(r/'tests/stubs'),str(r/'tests'/f'{name}_test.cpp'),'-o',str(out)],check=True)
   subprocess.run([str(out)],check=True)
   if name=='motor_driver':subprocess.run([str(out),'fault'],check=True)
  assert hashlib.sha256((r/'profile/teo_motor_policy.h').read_bytes()).hexdigest()=='5fa59a07712ed7bf5bcfc71ec83c97eab406630307643b3622806a78785c43ea'
 config=(b/'config.h').read_text();lcd=(m/'display/lcd_display.cc').read_text();ui=(m/'display/teo_face_ui.inc').read_text();audio=(m/'audio/audio_service.cc').read_text();app=(m/'application.cc').read_text();mcp=(m/'mcp_server.cc').read_text();full=(b/'teo_full.cc').read_text();cmake=(m/'CMakeLists.txt').read_text()
+for token in ('TEO_AUTO_START','TEO_AUTO_STOP','TEO_AUTO_STATUS','TEO_SENSOR_STATUS','TEO_SCAN_STATUS','TEO_MOTOR_STATUS','TEO_RAM_STATUS','self.auto.start','self.auto.stop','self.auto.status','teo_auto::Navigator','TeoMotor::AutoDrive'):
+ assert token in full,token
+assert 'self.auto.stop' in mcp
+assert '#include "teo_auto_policy.h"' in (b/'teo_motor.cc').read_text()
 for token in ('#define DISPLAY_WIDTH 160','#define DISPLAY_HEIGHT 128','#define DISPLAY_SWAP_XY true','#define DISPLAY_OFFSET_X 0','#define DISPLAY_OFFSET_Y 0'):assert token in config,token
 for bad in ('"features/music/','"display/touch_gesture_controller.cc"','gif/lvgl_gif.cc'):assert bad not in cmake,bad
 for bad in ('Esp32Music','Esp32Radio','Esp32SdMusic','self.media.','self.music.','self.radio.','self.sdmusic.','self.screen.set_rotation'):assert bad not in app+mcp+audio,bad
@@ -39,6 +43,6 @@ assert '.bin'not in config
 assert 'lv_timer_create' in ui and 'PupilShift' in ui and 'LV_LABEL_LONG_SCROLL_CIRCULAR' in ui
 assert 'gpio_intr_disable(GPIO_NUM_40)'in full # only explicit disable, not startup
 assert (r/'profile/partitions.csv').read_bytes()==(r/'tests/fixtures/motorfix1-partitions.csv').read_bytes()
-(r/'test-results.json').write_text(json.dumps(dict(passed=True,baseline='7a21098b24fc232345e31b0ee3a13bc73887dfc7',motor_policy_identical=True,motor_hal=True,sensor_state_machine=True,one_shot_greeting=True,fixed_landscape_bounds=True,media_removed_source=True,audio_pipeline_preserved=True,hardware_tested=False),indent=2))
+(r/'test-results.json').write_text(json.dumps(dict(passed=True,baseline='7a21098b24fc232345e31b0ee3a13bc73887dfc7',motor_policy_identical=True,motor_hal=True,sensor_state_machine=True,autonomous_state_machine=True,autonomous_pwm_offline=True,one_shot_greeting=True,fixed_landscape_bounds=True,media_removed_source=True,audio_pipeline_preserved=True,hardware_tested=False),indent=2))
 subprocess.run([sys.executable,str(r/'tests/notice_wire_test.py'),str(vn)],check=True)
-print('PASS v1.2.5 software checks; physical display/servo/echo/braking/voice greeting/acoustics/RAM soak NOT tested')
+print('PASS v2.0.0 software checks; physical display/servo/echo/braking/voice greeting/acoustics/RAM soak NOT tested')

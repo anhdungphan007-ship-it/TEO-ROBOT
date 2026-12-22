@@ -1,14 +1,11 @@
-# TÈO v1.2.5 — Display & Smart Sensor — TESTING
+# TÈO v2.0.0 — AUTONOMOUS ROBOT — TESTING
 
-Nền chính xác: v1.2.2-motorfix.1, nhánh feature/v1.2.2-motor-fix, commit7a21098b24fc232345e31b0ee3a13bc73887dfc7. Không kế thừa1.2.3/1.2.4. Chưa chuyển Stable trước xác nhận thiết bị thật của chủ robot.
+Nền mã v1.2.5 commit 9cb1f3212b31d94dad6860872a7324f99d5aeda3, giữ upstream Tiểu Trí đã ghim, tất cả GPIO, NVS và bảng phân vùng. Không camera, SLAM, radio, nhạc, OTA mới.
 
-- TFT cố định160×128 ngang; swapXY phần cứng, mirrorX=true/mirrorY=false, offset0/0 theo panel đang chạy. Bỏ xoay động và giá trị xoay cũ trong NVS; không cấp framebuffer để xoay. Một dòng chữ Việt/Anh; hình mắt/miệng bằng LVGL rectangles, mắt theo góc servo đã yêu cầu, chớp không đều; trạng thái chờ/nghe/nghĩ/nói/vui/ngủ/di chuyển/vật cản/mất kết nối. Miệng lấy PCM I2S đã nhận, ngừng khi âm lượng0. Không có phản hồi góc servo hoặc xác nhận âm thanh vật lý.
-- HC-SR04 mặc định bật, bảo vệ bật; servo90° lúc boot. Tác vụ phần cứng hiện có đo200ms khi đứng yên,60ms khi di chuyển; ECHO có cửa sổ30ms, tuổi dữ liệu tối đa350ms, servo chờ ổn định200ms. Trung vị3 mẫu cho hiển thị; mẫu gần hợp lệ≤10cm được dùng ngay để dừng, không bị trung bình che đi.
-- Đường thông thoáng>10cm liên tục1giây mới gỡ riêng khóa vật cản và báo sẵn sàng một lần. Không phát lại lệnh cũ, không xóa emergency/lỗi/nút. Mất ECHO hoặc tắt cảm biến vẫn chặn motor. Không tự lái.
-- Chào tự động một lần/boot qua listen/detect text của Xiaozhi, dùng số đo thực lúc gửi; có thông báo bị chặn/chưa đo được. Gửi thành công chưa chứng minh máy chủ TTS hoặc loa đã phát; có log xác nhận TTS/no-TTS. Offline: chữ và âm báo ngắn sẵn có. Không thêm TTS offline hoặc task chào.
-- Bỏ player nhạc/Archive/SoundCloud/radio/SD, MCP media, task điều khiển media, nguồn tải và các buffer/decoder media. Giữ MIC/AFE/Opus/TTS/DAC/âm lượng/âm hệ thống. Ghim đúng các phiên bản thư viện lời nói/màn hình của motorfix.1; không sửa repository TEO-MCP-SERVER.
-- Giữ motor500Hz/10bit,40/75/100%, MCP tự nhiên, thời gian/liên tục, đổi tốc độ khi chạy, Serial diagnostics, đảo chiều và dừng offline. Chỉ thêm hai hàm đọc trạng thái phục vụ cảm biến/hiển thị; policy motor giữ nguyên byte-for-byte.
+- Boot dừng; bật bằng “Tèo, đi khám phá”, “Bật tự hành” hoặc TEO_AUTO_START. Tốc độ tự hành 40%, PWM chung GPIO4/5/6/7, 500Hz/10bit; xung tiến có watchdog 250ms, quay tại chỗ có giới hạn 400ms.
+- 30cm dừng và quét servo 30/150 độ khi bánh dừng; hai mẫu ECHO mới mỗi bên, chọn hướng xa hơn nếu trên 30cm, trở về 90 độ và chờ xác nhận trước quay. Sau quay, xác nhận mới trước tiến. Tối đa 3 lần đổi hướng liên tiếp nếu chưa tìm thấy khoảng trống. Không tự lùi; ECHO lỗi hoặc quá 350ms, ngưỡng 10cm, nút hoặc lỗi driver dừng. Không tự chạy lại sau lỗi/dừng.
+- Khi đang tự hành, hội thoại/đóng phiên mạng bình thường không điều khiển motor tự hành; lệnh dừng để trò chuyện, tắt tự hành hoặc dừng khẩn cấp hủy quyền chạy. Chỉ bắt đầu lại khi người dùng cho phép. MCP start chỉ xác nhận một lệnh STT trực tiếp đã cấp quyền, MCP stop dừng ngay; không giao việc quyết định hướng cho AI.
+- Serial: TEO_AUTO_START, TEO_AUTO_STOP, TEO_AUTO_STATUS, TEO_SENSOR_STATUS, TEO_SCAN_STATUS, TEO_MOTOR_STATUS, TEO_RAM_STATUS. Task hardware hiện hữu xử lý state machine, timer motor hiện hữu kiểm tra bảo vệ. Không thêm task module.
+- Release USB-only/testing, app-only là cách nạp ưu tiên. merged.bin chỉ dành phục hồi, ghi đè vùng NVS; sao lưu Flash 16MB trước, không dùng merged.bin cập nhật thường.
 
-USB APP-only, bảng6MB/bootloader/NVS/Wi-Fi/Xiaozhi giữ nguyên. Không thêm OTA. Chỉ dùng APP ở slot đang hoạt động theo FLASH-INSTRUCTIONS/FLASH-OFFSETS. Không Erase Flash.
-
-Kiểm thử host/HAL và nguồn được ghi BUILD-REPORT; SRAM/IRAM/PSRAM tĩnh so sánh ELF thật của hai bản. Heap runtime/PSRAM khi hội thoại, hướng lắp màn hình/servo, ECHO thật, phanh ở tốc độ cao, giọng chào và âm thanh vẫn cần kiểm thử robot. Ngưỡng10cm không bảo đảm dừng trước va chạm.
+Chưa thử robot thật: phải kiểm tra chiều trái/phải thực của servo và motor, khoảng phanh, góc quay, độ trượt, dòng tải, heap thực, hội thoại khi chạy và phản ứng mất ECHO. Một HC-SR04 không quan sát được mọi phía, vật mềm/nhỏ, chân bàn hoặc mép cầu thang; không để robot chạy gần bậc thang hoặc không có giám sát. Không đánh dấu Stable.

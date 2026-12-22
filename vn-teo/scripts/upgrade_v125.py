@@ -2,7 +2,7 @@
 from pathlib import Path
 import re,shutil,sys
 vn=Path(sys.argv[1]);root=Path(__file__).resolve().parents[1];main=vn/'main';board=main/'boards/bread-compact-wifi-lcd'
-for n in ('teo_sensor_policy.h','teo_face_policy.h'):shutil.copy(root/'profile'/n,board/n)
+for n in ('teo_sensor_policy.h','teo_face_policy.h','teo_auto_policy.h'):shutil.copy(root/'profile'/n,board/n)
 def put(p,s):p.write_text(s)
 def block_end(s,start):
  # Balanced C++ block, ignoring comments and quoted literals.
@@ -173,7 +173,7 @@ void Application::TeoNoticeTick(){
   TeoFace::Priority("Chưa kết nối Wi-Fi/Xiaozhi; cảm biến vẫn bảo vệ motor",10000);
   if(!TeoAudio::Busy())PlaySound(Lang::Sounds::OGG_POPUP);
  }
- const bool idle=(device_state_==kDeviceStateIdle||device_state_==kDeviceStateListening)&&!audio_service_.IsVoiceDetected()&&audio_service_.IsIdle()&&TeoMotor::Idle()&&!TeoAudio::Busy()&&!TeoFull::Halted();
+ const bool idle=(device_state_==kDeviceStateIdle||device_state_==kDeviceStateListening)&&!audio_service_.IsVoiceDetected()&&audio_service_.IsIdle()&&TeoMotor::Idle()&&!TeoMotor::AutoEnabled()&&!TeoAudio::Busy()&&!TeoFull::Halted();
  if(!connected||!idle)return;
  const bool greeting=boot.Ready(now,connected,idle,now>=8000);
  const bool cleared=!greeting&&TeoFull::TakeReadyNotice();

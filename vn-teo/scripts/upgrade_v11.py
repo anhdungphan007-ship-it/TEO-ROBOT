@@ -94,7 +94,7 @@ edit('main/display/lcd_display.cc','    /* Status bar */\n    network_label_ = l
 print('PASS TEO v1.1 native hooks: session/VAD/STT/DAC/OTA, independent safety driver, bounded TFT')
 
 # STOP bypasses the main-loop queue, and therefore outranks any queued move.
-edit('main/mcp_server.cc','void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* tool_arguments) {','void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* tool_arguments) {\n    if (tool_name == "self.motor.stop") { TeoMotor::Stop(); }')
+edit('main/mcp_server.cc','void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* tool_arguments) {','void McpServer::DoToolCall(int id, const std::string& tool_name, const cJSON* tool_arguments) {\n    if (tool_name == "self.motor.stop" || tool_name == "self.auto.stop") { TeoMotor::Stop(); }')
 # Native HTTP OTA bypasses Application::UpgradeFirmware. Disable this unvalidated
 # generic uploader in v1.1, including assets upload; v1.0 can still receive this app.
 edit('main/ota_server.cc','esp_err_t OtaServer::Start(int port) {','esp_err_t OtaServer::Start(int port) {\n  return ESP_ERR_NOT_SUPPORTED; // No generic upload server for custom TEO motor firmware.')
