@@ -16,7 +16,7 @@ bool AutoEnable();
 bool AutoEnabled();
 uint64_t AutoEpoch();
 void AutoBrake();
-bool AutoDrive(int direction);
+bool AutoDrive(int direction, uint64_t epoch=0);
 void ResetEmergency();
 bool StartSerialDiagnostic(bool left_motor, int duty, int hz = 500);
 bool StartSerialDiagnostic(bool left_motor, bool right_motor, bool reverse, int duty, int hz, int duration_ms = 500);

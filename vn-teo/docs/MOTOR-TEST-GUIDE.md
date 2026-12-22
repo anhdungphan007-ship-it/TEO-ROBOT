@@ -1,7 +1,9 @@
-# Motor v1.2.5
-
-Giữ bộ điều khiển motorfix.1: trái4/5, phải6/7,500Hz10bit,40/75/100%,thời gian/liên tục,đổi tốc độ khi chạy,đảo chiều,watchdog/STOP/mất kết nối và Serial. Hai motor mỗi bên dùng chung tín hiệu, không điều khiển riêng từng bánh.
-
-HC/servo mặc định hoạt động: khi đầu không nhìn giữa hoặc ECHO không hợp lệ thì chặn. Khoảng cách≤10cm dừng; >10cm hợp lệ liên tục1giây chỉ gỡ khóa vật cản, không phát lại lệnh, không xóa emergency. Cần xác nhận thắng/phanh ở tốc độ cao trên robot.
-
-HELP, TEO_MOTOR_STATUS, TEO_MOTOR_STOP, TEO_MOTOR_TEST L/R/B 10/20/30/40 [500/1000/5000/15000 [F/R [ms]]], TEO_MOTOR_FORWARD/BACKWARD/LEFT/RIGHT [40/75/100 ms] giữ từ nền. Test Serial vẫn tuân thủ guard cảm biến và nguồn an toàn.
+# Kiểm thử motor và tự hành v2.0.1
+Kê bánh, ngắt nguồn motor khi nạp. Khi có người giám sát, thử 40%, tránh cầu thang/người/vật nuôi. Không tắt bảo vệ.
+1. Serial115200: TEO_MOTOR_STATUS, TEO_SENSOR_STATUS, TEO_SCAN_STATUS, TEO_RAM_STATUS, TEO_AUTO_STATUS. Sau boot AUTO OFF và PWM 0. ECHO40 qua chia áp.
+2. TEO_MOTOR_FORWARD 40 1000, TEO_MOTOR_BACKWARD 40 1000 (kê bánh), TEO_MOTOR_LEFT 40 400, TEO_MOTOR_RIGHT 40 400; xác nhận chiều hai bên và PWM 0 sau deadline. TEO_MOTOR_STOP bất cứ lúc nào.
+3. TEO_AUTO_START. Đưa vật ở 30cm: phanh, quét 30/90/150, chọn hướng; ≤10cm ngừng ngay. Không đủ khoảng trống: đứng yên, chờ, quét lại. Bỏ vật -> tự đánh giá mới. Thử mất ECHO bằng vật hấp thụ phản xạ, không tháo dây khi đang cấp điện. Không tự lùi.
+4. TEO_AUTO_STOP, nút vật lý, dừng khẩn cấp: PWM cả bốn về 0, nhiệm vụ OFF; không tự chạy sau khi bỏ vật cản. Thử mất Wi-Fi khi tự hành trong vùng an toàn.
+5. Thử nói khi tự hành; dừng để trò chuyện rồi lệnh tiếp tục mới. Xác nhận không có thông báo Detect dài hay maintenance do sensor.
+6. Ghi log RAM free/min/largest, AFE ringbuffer, MIC RMS/Peak/clipping, số task trước/sau 10–30 phút. Không khẳng định hết lỗi audio khi chưa đo.
+Không encoder/IMU: không khẳng định xoay đúng góc. STM PWM readback chỉ là thanh ghi, không là phép đo bánh xe.

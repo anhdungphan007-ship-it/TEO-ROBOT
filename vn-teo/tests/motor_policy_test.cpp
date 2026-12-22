@@ -9,6 +9,9 @@ int main(){
  assert(!e.Stt("tiến lên",500));e.Vad(100);assert(!e.Stt("tiến lên",2000));
  for(auto text:{"tiến lên?","không tiến lên","đừng tiến lên","nếu tiến lên","hãy nói tiến lên","\"tiến lên\"","tôi đã nói tiến lên","tiến lên được không","tiến lên rồi lùi lại","tiến 0 giây","tiến 9999999999999999999 giây","tốc độ 101%",""}) assert(Parse(text).action==Action::None);
  assert(Parse("Tèo ơi, tiến lên nhé.").action==Action::Forward);
+ assert(Parse("xoay trái tại chỗ").action==Action::Left);
+ assert(Parse("xoay phải tại chỗ").action==Action::Right);
+ assert(Parse("Téo ơi, tiến 5 giây").ms==5000);
  assert(Parse("Tiến hai giây").ms==2000);assert(Parse("Lùi lại").action==Action::Backward);
  assert(Parse("tiến 65 giây").ms==65000);
  assert(Parse("Turn left for 15 seconds").ms==15000);

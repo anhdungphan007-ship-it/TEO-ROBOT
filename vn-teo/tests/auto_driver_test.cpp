@@ -1,4 +1,12 @@
 #define TEO_HOST_TEST
+#define TEO_HOST_SENSOR_TEST
+namespace TeoFull {
+ inline bool clear=true,near=false,hard=false;
+ inline const char* MotionBlock(){return clear&&!hard?nullptr:"test block";}
+ inline bool HardMotionBlock(){return hard;}
+ inline bool MotionAllowed(){return !MotionBlock();}
+ inline bool FrontNear(){return near;}
+}
 #include "../profile/teo_motor.cc"
 int main(){
  TeoMotor::Init();
@@ -27,6 +35,18 @@ int main(){
  assert(!TeoMotor::AutoEnabled());assert(!TeoMotor::AutoEnable());
  TeoMotor::ResetEmergency();assert(TeoMotor::AutoEnable());
  assert(TeoMotor::AutoDrive(0));
+ TeoFull::clear=false;fake_now=180;tick(nullptr);
+ assert(TeoMotor::AutoEnabled());for(int duty:pwm)assert(duty==0);
+ assert(!TeoMotor::AutoDrive(0));
+ TeoFull::clear=true;TeoFull::near=true;assert(!TeoMotor::AutoDrive(0));
+ TeoFull::near=false;assert(TeoMotor::AutoDrive(0));
  fake_now=1000;tick(nullptr);
  assert(!TeoMotor::AutoEnabled());for(int duty:pwm)assert(duty==0);
+ assert(TeoMotor::AutoEnable());assert(TeoMotor::AutoDrive(0));
+ fake_now=1010;tick(nullptr);TeoFull::hard=true;fake_now=1020;tick(nullptr);
+ assert(!TeoMotor::AutoEnabled());for(int duty:pwm)assert(duty==0);
+ TeoFull::hard=false;assert(TeoMotor::AutoEnable());assert(TeoMotor::AutoDrive(0));
+ fake_now=1100;tick(nullptr);TeoMotor::Stop();stuck_readback=true;
+ fake_now=1110;tick(nullptr);fake_now=1140;tick(nullptr);
+ assert(!TeoMotor::AutoEnable());for(int duty:pwm)assert(duty==0);
 }

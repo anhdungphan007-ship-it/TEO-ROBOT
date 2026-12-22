@@ -8,7 +8,7 @@ namespace {
 std::mutex mu;
 char priority_text[512] = {};
 int64_t priority_until = 0;
-TeoFace::View v = {"TÈO v2.0.0 Testing", 1, TeoFace::Idle, 0, 0, 0};
+TeoFace::View v = {"TÈO v2.0.1 Testing", 1, TeoFace::Idle, 0, 0, 0};
 std::atomic<int> level{0};
 std::atomic<int64_t> pcm_at{0};
 } // namespace

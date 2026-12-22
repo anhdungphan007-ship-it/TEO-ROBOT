@@ -76,11 +76,11 @@ void Write() {
 void Tick(void *) {
   std::lock_guard<std::mutex> lock(mu);
   auto now = Now();
-#ifndef TEO_HOST_TEST
+#if !defined(TEO_HOST_TEST) || defined(TEO_HOST_SENSOR_TEST)
   if (engine.Moving()) {
     if (const char *block = TeoFull::MotionBlock()) {
       stop_reason = block;
-      auto_enabled = false;
+      if (!auto_enabled || TeoFull::HardMotionBlock()) auto_enabled = false;
       engine.Stop(now);
     }
   }
@@ -89,7 +89,7 @@ void Tick(void *) {
     if(auto_enabled && engine.active_action==teo::Action::Forward) auto_enabled=false;
     stop_reason = "deadline";
   }
-#ifndef TEO_HOST_TEST
+#if !defined(TEO_HOST_TEST) || defined(TEO_HOST_SENSOR_TEST)
   if (auto_enabled && engine.Moving() && engine.active_action == teo::Action::Forward &&
       TeoFull::FrontNear()) {
     engine.Stop(now);
@@ -100,6 +100,21 @@ void Tick(void *) {
   Write();
   static int64_t last_log = 0;
   static bool was_moving = false;
+  static int64_t zero_since = -1;
+  static bool zero_checked = false;
+  if (engine.Moving()) { zero_since=-1; zero_checked=false; }
+  else if (zero_since<0) zero_since=now;
+  else if (!zero_checked && now-zero_since>=30 && ready && !engine.fault) {
+    zero_checked=true;
+    bool nonzero=false;
+    for(int i=0;i<4;i++) nonzero |= ledc_get_duty(LEDC_LOW_SPEED_MODE,static_cast<ledc_channel_t>(i))!=0;
+    if(nonzero) {
+      auto_enabled=false;engine.fault=true;engine.Stop(now);
+      for(int i=0;i<4;i++)ledc_stop(LEDC_LOW_SPEED_MODE,static_cast<ledc_channel_t>(i),0);
+      Low();stop_reason="PWM zero readback mismatch";
+      ESP_LOGE("TeoMotor","PWM readback nonzero 30ms after STOP; latched fault");
+    } else ESP_LOGI("TeoMotor","PWM zero readback verified after settling");
+  }
   if (!engine.Moving() && motion_started) {
     last_run_ms = now - motion_started;
     last_run_stop = stop_reason;
@@ -273,7 +288,7 @@ void Stop() {
   std::lock_guard<std::mutex> lock(mu);
   auto_enabled = false;
   if (engine.Moving())
-    stop_reason = "stop command/button/obstacle";
+    stop_reason = "stop command/button/hard fault";
   engine.Stop(Now());
   if (ready)
     Write();
@@ -291,13 +306,15 @@ bool AutoEnabled() { std::lock_guard<std::mutex> lock(mu); return auto_enabled; 
 uint64_t AutoEpoch() { std::lock_guard<std::mutex> lock(mu); return auto_epoch; }
 void AutoBrake() {
   std::lock_guard<std::mutex> lock(mu);
+  if (!auto_enabled || !engine.Moving()) return;
+  stop_reason = "auto sensor brake";
   engine.Stop(Now());
   if (ready) Write();
 }
-bool AutoDrive(int direction) {
+bool AutoDrive(int direction, uint64_t epoch) {
   std::lock_guard<std::mutex> lock(mu);
-  if (!auto_enabled || !ready || engine.fault || engine.emergency || engine.inhibited) return false;
-#ifndef TEO_HOST_TEST
+  if (!auto_enabled || (epoch && epoch!=auto_epoch) || !ready || engine.fault || engine.emergency || engine.inhibited) return false;
+#if !defined(TEO_HOST_TEST) || defined(TEO_HOST_SENSOR_TEST)
   if (!TeoFull::MotionAllowed() || (direction==0 && TeoFull::FrontNear())) return false;
 #endif
   if (engine.Moving()) {
@@ -307,7 +324,9 @@ bool AutoDrive(int direction) {
   }
   const auto action=direction==0?teo::Action::Forward:direction<0?teo::Action::Left:teo::Action::Right;
   // Bounded local commands use the same signed PWM and dead time, not an AI session grant.
-  return engine.Start({action,direction==0?teo_auto::PulseMs:teo_auto::TurnMs,teo_auto::Duty},Now(),true);
+  const bool ok=engine.Start({action,direction==0?teo_auto::PulseMs:teo_auto::TurnMs,teo_auto::Duty},Now(),true);
+  if(ok) {motion_started=Now();stop_reason="auto pulse";last_reject="";}
+  return ok;
 }
 bool StartSerialDiagnostic(bool left_motor, int duty, int hz) {
   return StartSerialDiagnostic(left_motor, !left_motor, false, duty, hz);

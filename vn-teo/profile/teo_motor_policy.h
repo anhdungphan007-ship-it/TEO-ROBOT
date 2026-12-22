@@ -47,7 +47,7 @@ inline std::string Normalize(std::string s) {
     s.pop_back();
   while (!s.empty() && s.front() == ' ')
     s.erase(0, 1);
-  for (auto p : {"tèo ơi, ", "tèo ơi ", "tèo, ", "tèo ", "hãy ", "cho robot ", "cho motor "})
+  for (auto p : {"tèo ơi, ", "tèo ơi ", "tèo, ", "tèo ", "téo ơi, ", "téo ơi ", "téo, ", "téo ", "tẹo ơi, ", "tẹo ơi ", "tẹo, ", "tẹo ", "hãy ", "cho robot ", "cho motor "})
     if (s.rfind(p, 0) == 0) {
       s.erase(0, std::string(p).size());
       break;
@@ -140,10 +140,10 @@ inline Command Parse(std::string s) {
            s == "go backward")
     c.action = Action::Backward;
   else if (s == "quay sang trái" || s == "quay trái" || s == "rẽ trái" ||
-           s == "turn left" || s == "quay trai")
+           s == "turn left" || s == "quay trai" || s == "xoay trái" || s == "xoay trái tại chỗ" || s == "quay trái tại chỗ")
     c.action = Action::Left;
   else if (s == "quay sang phải" || s == "quay phải" || s == "rẽ phải" ||
-           s == "turn right" || s == "quay phai")
+           s == "turn right" || s == "quay phai" || s == "xoay phải" || s == "xoay phải tại chỗ" || s == "quay phải tại chỗ")
     c.action = Action::Right;
   else if (s == "dừng" || s == "dừng ngay" || s == "dừng lại" || s == "stop" ||
            s == "đứng im" || s == "thôi không chạy nữa" || s == "stop now" || s == "dung" || s == "dung lai")
@@ -162,13 +162,13 @@ inline Command Parse(std::string s) {
   else if (s == "đi chậm hơn" || s == "chậm hơn" || s == "giảm tốc" ||
            s == "chậm lại" || s == "cham lai" || s == "chạy chậm" || s == "slow down" || s == "chạy chậm hơn" || s == "chay cham hon")
     c.action = Action::Slower;
-  else if (s == "kiểm tra trạng thái motor" || s == "trạng thái motor")
+  else if (s == "kiểm tra trạng thái motor" || s == "trạng thái motor" || s == "trạng thái robot" || s == "kiểm tra khoảng cách")
     c.action = Action::Status;
-  else if (s == "tốc độ 1" || s == "toc do 1" || s == "speed 1")
+  else if (s == "tốc độ 1" || s == "tốc độ cấp 1" || s == "cấp 1" || s == "toc do 1" || s == "speed 1")
     c = {Action::Speed, -1, 40};
-  else if (s == "tốc độ 2" || s == "toc do 2" || s == "speed 2")
+  else if (s == "tốc độ 2" || s == "tốc độ cấp 2" || s == "cấp 2" || s == "toc do 2" || s == "speed 2")
     c = {Action::Speed, -1, 75};
-  else if (s == "tốc độ 3" || s == "toc do 3" || s == "speed 3")
+  else if (s == "tốc độ 3" || s == "tốc độ cấp 3" || s == "cấp 3" || s == "toc do 3" || s == "speed 3")
     c = {Action::Speed, -1, 100};
   else
     for (int n = 1; n <= 100; n++)
