@@ -1,0 +1,467 @@
+dependencies:
+  78/esp-ml307:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/78__esp-ml307
+      type: local
+    version: 3.3.7
+  78/esp-opus:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/78__esp-opus
+      type: local
+    version: 1.0.5
+  78/esp-opus-encoder:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/78__esp-opus-encoder
+      type: local
+    version: 2.4.1
+  78/esp_lcd_nv3023:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/78__esp_lcd_nv3023
+      type: local
+    version: 1.0.1
+  78/xiaozhi-fonts:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/78__xiaozhi-fonts
+      type: local
+    version: 1.5.5
+  TienHuyIoT_esp-wifi-connect:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/TienHuyIoT_esp-wifi-connect
+      type: local
+    version: 1.0.0
+  TienHuyIoT_esp_lcd_touch_xpt2046:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/TienHuyIoT_esp_lcd_touch_xpt2046
+      type: local
+    version: 1.0.7
+  atanisoft/esp_lcd_ili9488:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/atanisoft__esp_lcd_ili9488
+      type: local
+    version: 1.1.1
+  cfscn/esp_lcd_touch_ft6x36:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/cfscn__esp_lcd_touch_ft6x36
+      type: local
+    version: 1.0.8
+  chmorgan/esp-libhelix-mp3:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/chmorgan__esp-libhelix-mp3
+      type: local
+    version: 1.0.3
+  espressif/adc_battery_estimation:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__adc_battery_estimation
+      type: local
+    version: 0.2.2
+  espressif/adc_mic:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__adc_mic
+      type: local
+    version: 0.2.3
+  espressif/button:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__button
+      type: local
+    version: 4.1.7
+  espressif/cmake_utilities:
+    component_hash: 351350613ceafba240b761b4ea991e0f231ac7a9f59a9ee901f751bddc0bb18f
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.1'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.5.3
+  espressif/dl_fft:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__dl_fft
+      type: local
+    version: 0.8.0
+  espressif/esp-dsp:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp-dsp
+      type: local
+    version: 1.6.0
+  espressif/esp-sr:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp-sr
+      type: local
+    version: 2.2.2
+  espressif/esp32-camera:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp32-camera
+      type: local
+    version: 2.1.9
+  espressif/esp_audio_codec:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_audio_codec
+      type: local
+    version: 2.7.0
+  espressif/esp_cam_sensor:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_cam_sensor
+      type: local
+    version: 1.5.2
+  espressif/esp_codec_dev:
+    component_hash: 0d9e9bc288156eb55f79338d312e1ebf8c9dfbd5e7d13ef0f20ccb031b4e15cf
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.5.4
+  espressif/esp_image_effects:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_image_effects
+      type: local
+    version: 1.2.2
+  espressif/esp_io_expander:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_io_expander
+      type: local
+    version: 1.2.1
+  espressif/esp_io_expander_tca9554:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_io_expander_tca9554
+      type: local
+    version: 2.0.0
+  espressif/esp_io_expander_tca95xx_16bit:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_io_expander_tca95xx_16bit
+      type: local
+    version: 2.0.2
+  espressif/esp_jpeg:
+    component_hash: 47d19eac5f76fac06798c04f4d2579c7ab26fd33280ed10f43d8895175376bdf
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.3.2
+  espressif/esp_lcd_axs15231b:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_axs15231b
+      type: local
+    version: 1.0.1~1
+  espressif/esp_lcd_gc9a01:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_gc9a01
+      type: local
+    version: 2.0.1
+  espressif/esp_lcd_ili9341:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_ili9341
+      type: local
+    version: 1.2.0
+  espressif/esp_lcd_panel_io_additions:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_panel_io_additions
+      type: local
+    version: 1.0.1~1
+  espressif/esp_lcd_spd2010:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_spd2010
+      type: local
+    version: 1.0.2
+  espressif/esp_lcd_st7701:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_st7701
+      type: local
+    version: 1.1.5
+  espressif/esp_lcd_st77916:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_st77916
+      type: local
+    version: 1.0.1
+  espressif/esp_lcd_st7796:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_st7796
+      type: local
+    version: 1.3.5
+  espressif/esp_lcd_touch:
+    component_hash: 3f85a7d95af876f1a6ecca8eb90a81614890d0f03a038390804e5a77e2caf862
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4.2'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.2.1
+  espressif/esp_lcd_touch_cst816s:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_touch_cst816s
+      type: local
+    version: 1.1.2
+  espressif/esp_lcd_touch_ft5x06:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_touch_ft5x06
+      type: local
+    version: 1.0.7
+  espressif/esp_lcd_touch_gt1151:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_touch_gt1151
+      type: local
+    version: 1.1.1
+  espressif/esp_lcd_touch_gt911:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_touch_gt911
+      type: local
+    version: 1.2.2
+  espressif/esp_lcd_touch_st7123:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lcd_touch_st7123
+      type: local
+    version: 1.0.2
+  espressif/esp_lvgl_port:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_lvgl_port
+      type: local
+    version: 2.6.3
+  espressif/esp_mmap_assets:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_mmap_assets
+      type: local
+    version: 2.0.1
+  espressif/esp_new_jpeg:
+    component_hash: e6af208a875abd0ecfc0213d3751a11b504b463ebde6930f24096047925fa5c1
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32p4
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    version: 0.6.1
+  espressif/esp_sccb_intf:
+    component_hash: 1723d4276b4fc5351e86ab3a11e947110995cd5605f095b44e6926feb737dd59
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.3'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.1.0
+  espressif/esp_video:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__esp_video
+      type: local
+    version: 1.3.1
+  espressif/freetype:
+    component_hash: f31808b6826df6aa58713e7fc7bcdafaa9c28fab47d2b9e9684dac6d89e3aea3
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 2.15.0
+  espressif/knob:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__knob
+      type: local
+    version: 1.1.0
+  espressif/led_strip:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__led_strip
+      type: local
+    version: 3.0.3
+  espressif/qrcode:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif__qrcode
+      type: local
+    version: 0.1.0~2
+  espressif/usb_host_uvc:
+    component_hash: b0cb9a3a2eaa09dc6e5cc3e47e04d0a73e47c2d3dcfb3afce959224a1fe5fb5e
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    - name: espressif/usb
+      registry_url: https://components.espressif.com
+      require: public
+      rules:
+      - if: idf_version >=6.0
+      - if: target not in ["linux"]
+      version: ^1.0.0
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32s2
+    - esp32s3
+    - esp32p4
+    - esp32h4
+    - linux
+    version: 2.3.1
+  espressif2022/esp_emote_gfx:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif2022__esp_emote_gfx
+      type: local
+    version: 1.2.0~1
+  espressif2022/image_player:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/espressif2022__image_player
+      type: local
+    version: 1.1.1
+  idf:
+    source:
+      type: idf
+    version: 5.5.1
+  lvgl/lvgl:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/components/lvgl__lvgl
+      type: local
+    version: '*'
+  tny-robotics/sh1106-esp-idf:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/tny-robotics__sh1106-esp-idf
+      type: local
+    version: 1.0.2
+  txp666/otto-emoji-gif-component:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/txp666__otto-emoji-gif-component
+      type: local
+    version: 1.4.0
+  waveshare/esp_lcd_sh8601:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/waveshare__esp_lcd_sh8601
+      type: local
+    version: 1.0.2
+  waveshare/esp_lcd_touch_cst9217:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/waveshare__esp_lcd_touch_cst9217
+      type: local
+    version: 1.0.4
+  wvirgil123/sscma_client:
+    dependencies: []
+    source:
+      path: /__w/TEO-ROBOT/TEO-ROBOT/vn/managed_components/wvirgil123__sscma_client
+      type: local
+    version: 1.0.2
+direct_dependencies:
+- 78/esp-ml307
+- 78/esp-opus
+- 78/esp-opus-encoder
+- 78/esp_lcd_nv3023
+- 78/xiaozhi-fonts
+- TienHuyIoT_esp-wifi-connect
+- TienHuyIoT_esp_lcd_touch_xpt2046
+- atanisoft/esp_lcd_ili9488
+- cfscn/esp_lcd_touch_ft6x36
+- chmorgan/esp-libhelix-mp3
+- espressif/adc_battery_estimation
+- espressif/adc_mic
+- espressif/button
+- espressif/cmake_utilities
+- espressif/dl_fft
+- espressif/esp-dsp
+- espressif/esp-sr
+- espressif/esp32-camera
+- espressif/esp_audio_codec
+- espressif/esp_cam_sensor
+- espressif/esp_codec_dev
+- espressif/esp_image_effects
+- espressif/esp_io_expander
+- espressif/esp_io_expander_tca9554
+- espressif/esp_io_expander_tca95xx_16bit
+- espressif/esp_jpeg
+- espressif/esp_lcd_axs15231b
+- espressif/esp_lcd_gc9a01
+- espressif/esp_lcd_ili9341
+- espressif/esp_lcd_panel_io_additions
+- espressif/esp_lcd_spd2010
+- espressif/esp_lcd_st7701
+- espressif/esp_lcd_st77916
+- espressif/esp_lcd_st7796
+- espressif/esp_lcd_touch
+- espressif/esp_lcd_touch_cst816s
+- espressif/esp_lcd_touch_ft5x06
+- espressif/esp_lcd_touch_gt1151
+- espressif/esp_lcd_touch_gt911
+- espressif/esp_lcd_touch_st7123
+- espressif/esp_lvgl_port
+- espressif/esp_mmap_assets
+- espressif/esp_new_jpeg
+- espressif/esp_sccb_intf
+- espressif/esp_video
+- espressif/freetype
+- espressif/knob
+- espressif/led_strip
+- espressif/qrcode
+- espressif/usb_host_uvc
+- espressif2022/esp_emote_gfx
+- espressif2022/image_player
+- idf
+- lvgl/lvgl
+- tny-robotics/sh1106-esp-idf
+- txp666/otto-emoji-gif-component
+- waveshare/esp_lcd_sh8601
+- waveshare/esp_lcd_touch_cst9217
+- wvirgil123/sscma_client
+manifest_hash: 1e6b0de56c3993432ef4be78580a0da1440fe569dca9bfeecc42ab3f653db797
+target: esp32s3
+version: 2.0.0

@@ -1,3 +1,11 @@
+# v1.2.5 Display & Smart Sensor scope
+- Exact baseline: feature/v1.2.2-motor-fix at7a21098b24fc232345e31b0ee3a13bc73887dfc7, released1.2.2-motorfix.1-testing. Do not inherit1.2.3/1.2.4. Branch feature/xiaozhi-vn-v1.2.5.
+- At most TWO full hosted Ubuntu builds for this task. Group host/module checks first; no ASUS, no artifact storage, no paid services.
+- Testing/USB APP only; no new OTA, no bootloader/table/NVS writes, no old release/tag removal. Never promote Stable before owner hardware confirmation.
+- Fixed160x128 ST7735 hardware landscape, no software rotation/GIF/FFT/media. Retain speech MIC/AFE/Opus/TTS/DAC,volume,system sounds and exact shared dependency versions.
+- Existing hardware task owns HC-SR04 default ON, servo21 center90, guard default ON. Raw valid<=10cm stops all speeds40/75/100; missing/stale/invalid ECHO fails closed; valid clear1s releases only obstacle gate. Never clear emergency/fault/button locks automatically, never replay motion.
+- Greet once/boot over existing protocol when online, using actual measured distance. Transport accepted != TTS/acoustic proof. No heavy offline TTS. Distinguish all host/link/static memory results from device geometry,servo direction,braking,voice/acoustics and runtime heap measurements.
+
 # v1.1.6 stability/audio/media/one-touch OTA scope
 - Inherit releasedv1.1.5 a9d1663; branch feature/xiaozhi-vn-v1.1.6. At most TWO full GitHub-hosted Ubuntu builds; no ASUS. Complete targeted host/module checks first.
 - Reuse pinned native Helix/ESP AAC; no SD/new music services/AEC/offline wake/camera. Preserve all GPIO,6MB table,bootloader,RSA,NVS and old releases.

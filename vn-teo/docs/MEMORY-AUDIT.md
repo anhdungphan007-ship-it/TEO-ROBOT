@@ -1,9 +1,9 @@
-# Memory audit
+# Kiểm tra bộ nhớ v1.2.5
 
-Exact 1.1.9 ELF static sections in bytes: IRAM vectors 0x404, IRAM text 0x19403, DRAM data 0x8d24, DRAM bss 0x7ac0, Flash text 0x21b004 and Flash rodata 0x144dd0. Dummy mapped ranges, including ext_ram.dummy, are not runtime heap allocations.
+Bỏ task media_control8192byte stack; không tạo task riêng cho mắt,chào,servo hoặc mỗi cảm biến. Giữ hardware task4096 và Serial4096. Timer LVGL80ms dùng chung, chữ kiểm tra400ms. ECHO ISR chỉ chốt số nguyên; lọc3mẫu/state machine không cấp phát heap. Chỉ giữ xung TRIG10µs bắt buộc, không đợi ECHO blocking.
 
-Measured 1.1.9 internal free bytes from the device: motor init 221079, AI idle 72695, listening 71927, media request 69403, successive HTTPS measurements 60719 / 44059 / 43243. Largest block 29696 to 13824. PSRAM reported free 8264244. The configured LVGL cache limit is not an occupancy measurement.
+Bỏ3mảng FFT512float và2mảng1152int16 (10752byte PSRAM theo mã); bỏ image cache tối đa2MB (giới hạn không phải số RAM đã cấp). DMA LVGL giữ nội bộ, một dải20hàng:5120→6400byte do rộng160. Không có framebuffer xoay. QR cấu hình mạng chỉ cấp buffer khi dùng và giải phóng khi đóng; không phải buffer xoay hoặc media.
 
-1.2.0 component/file linker size reports are size-components.txt and size-files.txt. BUILD-REPORT.json compares APP BIN with exact 1.1.9. These are build-time data. Runtime before/after 1.2.0 heap, allocation failure frequency and leak measurements require a robot.
+SR model embedded và font Việt được giữ; không khởi tạo GIF/emoji/background image. AMP/Opus/AFE dùng chung không bị xóa nhầm theo tên codec. Các dependency media trực tiếp bị bỏ; dependency lời nói/màn hình được ghim phiên bản motorfix.1.
 
-Known configured TEO task stacks: serial 4096, hardware 4096, media control 8192 bytes. Native AFE communication fetch task 3072 bytes. Use TEO_TASK_STATUS for priorities, states and measured minimum remaining stacks. TEO_RAM_STATUS reports heap capabilities and low watermark. Per-module dynamic attribution is not available from a global heap snapshot. DMA and 64 KiB reservation remain unchanged.
+MEMORY-COMPARISON.json/RAM-BEFORE-AFTER.md được tạo từ ELF phát hành cũ và ELF build mới, báo DRAM/IRAM/PSRAM tĩnh, Flash APP thật. Runtime free/min/largest và stack trên robot chưa đo; cần log cùng tải. Không ghi số0 giả thay cho số đo chưa có.

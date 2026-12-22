@@ -1,0 +1,14 @@
+{
+  "audio/audio_service.cc|void AudioService::AudioInputTask()": "3cb8e8ef59b190e418e3b855243125c5bb57be07dce5f395a919b9bbad89667f",
+  "audio/audio_service.cc|void AudioService::OpusCodecTask()": "b50c8206bb50d753e5c2aafd484d3248655ac7ad250a66554b54b0d1436888a9",
+  "audio/audio_service.cc|bool AudioService::ReadAudioData(": "03e68274a89e01d4362ff05794321ceeb7e65725398217d8eae46559d5710ac9",
+  "audio/audio_service.cc|void AudioService::PushTaskToEncodeQueue(": "5b1530d2e428d234b8d806eb5df1dea7f93efef6754b8aa8166e5f5f75d422bb",
+  "audio/audio_service.cc|bool AudioService::PushPacketToDecodeQueue(": "54a85bd37a728ee852d07f69dd08c432342fbebfc56f99d76da699ce5d8980f1",
+  "audio/audio_service.cc|void AudioService::SetDecodeSampleRate(": "1fa76599a4342cac3333ca05f81d33e0179e339b470954c3e01a33e106dfa8d9",
+  "audio/audio_service.cc|void AudioService::BeginTts()": "2b516f8bdb2e75a26e2a2d16ed6e1d0cbeea6cd97d487f543b1cb3ac04ecc72f",
+  "audio/audio_service.cc|bool AudioService::TtsDrained()": "9832e5d781a4c43a0aa9ff8fd1cf0e51ae7d330cbafde3b646a042b476dfb104",
+  "audio/codecs/no_audio_codec.cc|int NoAudioCodec::Read(": "e6deca8674d84d52526f1a28152b80135b61fe410f0a186792d83f9eaef27c25",
+  "audio/codecs/no_audio_codec.cc|NoAudioCodecSimplex::NoAudioCodecSimplex(": "472bfaaf6db5ee00e9714b122dddae4bca3bf4dc21bbb5508a6292c599d9db2b",
+  "audio/processors/afe_audio_processor.cc|whole": "2862dda118a4113f0ad771c4a501ef1bdf7dba18366bb555d24b904a958730f5",
+  "audio/processors/afe_audio_processor.h|whole": "ed79f89161349f8b25d8f359726aea253d9e82edf1b4ceb2f71451ec42eef6b9"
+}

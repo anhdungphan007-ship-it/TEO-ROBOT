@@ -1,5 +1,5 @@
 #include "teo_face.h"
-#include "teo_media_policy.h"
+#include "teo_face_policy.h"
 #include <atomic>
 #include <cstring>
 #include <esp_timer.h>
@@ -8,7 +8,7 @@ namespace {
 std::mutex mu;
 char priority_text[512] = {};
 int64_t priority_until = 0;
-TeoFace::View v = {"TÈO v1.1.5", 1, TeoFace::Idle, 0, 0, 0};
+TeoFace::View v = {"TÈO v1.2.5 Testing", 1, TeoFace::Idle, 0, 0, 0};
 std::atomic<int> level{0};
 std::atomic<int64_t> pcm_at{0};
 } // namespace
@@ -33,6 +33,8 @@ void Text(const char *s) {
   v.text_at = esp_timer_get_time() / 1000;
 }
 void Priority(const char *s, int ms) {
+  if (!s)
+    return;
   std::lock_guard<std::mutex> l(mu);
   size_t n = strnlen(s, 511);
   while (n && ((static_cast<unsigned char>(s[n]) & 0xc0) == 0x80))
@@ -43,6 +45,15 @@ void Priority(const char *s, int ms) {
     if (priority_text[i] == '\n')
       priority_text[i] = ' ';
   priority_until = esp_timer_get_time() / 1000 + ms;
+}
+void Telemetry(int servo, int distance, bool blocked, bool online,
+               bool moving) {
+  std::lock_guard<std::mutex> l(mu);
+  v.servo = servo;
+  v.distance = distance;
+  v.blocked = blocked;
+  v.online = online;
+  v.moving = moving;
 }
 void State(Mode m) {
   std::lock_guard<std::mutex> l(mu);
@@ -59,7 +70,7 @@ void Emotion(const char *s) {
                                                        : 0;
 }
 void Pcm(const int16_t *data, size_t n) noexcept {
-  level = teo_media::Envelope(data, n);
+  level = teo_face::Envelope(data, n);
   pcm_at = esp_timer_get_time() / 1000;
 }
 View Snapshot() {

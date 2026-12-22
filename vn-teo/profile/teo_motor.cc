@@ -145,6 +145,8 @@ std::string StatusLocked() {
 }
 } // namespace
 namespace TeoMotor {
+bool Moving(){std::lock_guard<std::mutex> lock(mu);return engine.Moving();}
+bool ReadyForCommand(){std::lock_guard<std::mutex> lock(mu);return ready&&engine.online&&!engine.fault&&!engine.emergency&&!engine.inhibited&&!engine.Moving();}
 bool Idle() {
   std::lock_guard<std::mutex> lock(mu);
   return !engine.Moving() && !engine.inhibited;

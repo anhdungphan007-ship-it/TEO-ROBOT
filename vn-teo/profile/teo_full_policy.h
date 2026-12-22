@@ -32,7 +32,7 @@ inline int ServoDuty(int angle) {
   return (1000 + angle * 1000 / 180) * 16383 / 20000;
 }
 inline bool SafeRange(int cm, int64_t age, bool enabled) {
-  return !enabled || (cm >= 25 && cm <= 400 && age <= 350);
+  return !enabled || (cm > 10 && cm <= 400 && age >= 0 && age <= 350);
 }
 constexpr bool PinUnique() {
   constexpr int p[] = {4,  5,  6,  7, 17, 15, 16, 13, 18, 8,

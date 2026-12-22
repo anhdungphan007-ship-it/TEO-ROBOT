@@ -1,13 +1,14 @@
-# GPIO TÈO v1.1.6 — ESP32-S3 N16R8
+# GPIO cố định v1.2.5
 
-| Bộ phận | Tín hiệu / GPIO |
+| Thiết bị | GPIO |
 |---|---|
-| Hai motor L298N | trái IN1=4 IN2=5; phải IN3=6 IN4=7 |
-| INMP441 | BCLK17 WS15 SD16; L/R=GND; VDD3V3 |
-| PCM5102A | BCK13 LCK18 DIN8 SCK=GND; XSMT kéo3V3 qua2.2kΩ |
-| TFT128×160 | SCK12 MOSI11 DC10 RESET9 CS14; VCC/LED3V3 |
-| SG90 | signal21; nguồn5V riêng đủ dòng, GND chung |
-| HC-SR04 | TRIG39 ECHO40 **qua chia áp5V→3V3**, nguồn5V |
-| Nút nhấn nhả | GPIO38—nút—GND; pull-up nội, không cấp5V |
+| Motor trái L298N IN1/IN2 |4/5|
+| Motor phải L298N IN3/IN4 |6/7|
+| INMP441 BCLK/WS/SD |17/15/16|
+| PCM5102A BCK/LCK/DIN |13/18/8|
+| TFT SCK/MOSI/DC/RESET/CS |12/11/10/9/14|
+| SG90 |21|
+| HC-SR04 TRIG/ECHO |39/40|
+| Nút pull-up,nhấn xuốngGND |38|
 
-19 chân tín hiệu không trùng. LEDC motor timer0/channel0–3; servo timer1/channel4. Không dùng GPIO21 cho USB/JTAG ở cấu hình này. Cảm biến mặc định tắt; servo không phát xung lúc boot. Không có đo pin: OTA dùng xác nhận UPS của chủ thiết bị, không giả làm đo điện áp.
+Flash16MB/PSRAM8MB; bảng phân vùng6MB giữ nguyên. ECHO phải qua chia áp. Nguồn motor riêng,GND chung. DAC SCK=GND,XSMT kéo3V3qua2.2kΩ. HC mặc định bật,servoPWM giữa90,không tự chạy bánh. TFT160×128swapXY=true,mirrorX=true,mirrorY=false,offset0/0; không xoay động.

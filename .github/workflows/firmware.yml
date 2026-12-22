@@ -1,4 +1,4 @@
-name: TEO Xiaozhi VN v1.2.2-motorfix.1 verification
+name: TEO Xiaozhi VN v1.2.5 verification
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
       publish:
-        description: Publish v1.2.2-motorfix.1 USB-only prerelease
+        description: Publish v1.2.5 USB-only prerelease
         type: boolean
         default: true
 permissions:
@@ -64,12 +64,12 @@ jobs:
         shell: bash
         run: |
           . "$IDF_PATH/export.sh"
-          python -m pip install --disable-pip-version-check fonttools==4.61.1
+          python -m pip install --disable-pip-version-check fonttools==4.61.1 clang-format==18.1.8
           python vn-teo/scripts/pin_assets.py --embed vn
           python vn-teo/scripts/prepare.py vn
       - name: Mandatory host safety and native integration tests
         shell: bash
-        run: python vn-teo/tests/verify_v119.py vn
+        run: python vn-teo/tests/verify_v125.py vn
       - name: Build native streaming ESP32-S3 voice firmware
         shell: bash
         env:

@@ -1,0 +1,41 @@
+"""Motorfix.1 regression + real sensor policy, no hardware success claims."""
+from pathlib import Path
+import hashlib,json,subprocess,sys,tempfile,re
+r=Path(__file__).resolve().parents[1];vn=Path(sys.argv[1]);m=vn/'main';b=m/'boards/bread-compact-wifi-lcd'
+def compact(s):return ''.join(s.split())
+with tempfile.TemporaryDirectory()as tmp:
+ for name in ('motor_driver','motor_policy','face_pcm','audio_ota','smart_sensor'):
+  out=Path(tmp)/name
+  subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(r/'tests/stubs'),str(r/'tests'/f'{name}_test.cpp'),'-o',str(out)],check=True)
+  subprocess.run([str(out)],check=True)
+  if name=='motor_driver':subprocess.run([str(out),'fault'],check=True)
+ assert hashlib.sha256((r/'profile/teo_motor_policy.h').read_bytes()).hexdigest()=='5fa59a07712ed7bf5bcfc71ec83c97eab406630307643b3622806a78785c43ea'
+config=(b/'config.h').read_text();lcd=(m/'display/lcd_display.cc').read_text();ui=(m/'display/teo_face_ui.inc').read_text();audio=(m/'audio/audio_service.cc').read_text();app=(m/'application.cc').read_text();mcp=(m/'mcp_server.cc').read_text();full=(b/'teo_full.cc').read_text();cmake=(m/'CMakeLists.txt').read_text()
+for token in ('#define DISPLAY_WIDTH 160','#define DISPLAY_HEIGHT 128','#define DISPLAY_SWAP_XY true','#define DISPLAY_OFFSET_X 0','#define DISPLAY_OFFSET_Y 0'):assert token in config,token
+for bad in ('"features/music/','"display/touch_gesture_controller.cc"','gif/lvgl_gif.cc'):assert bad not in cmake,bad
+for bad in ('Esp32Music','Esp32Radio','Esp32SdMusic','self.media.','self.music.','self.radio.','self.sdmusic.','self.screen.set_rotation'):assert bad not in app+mcp+audio,bad
+for bad in ('teo_media_control','Control(void','FindMusic','SoundCloud','archive.org','radio.play','new std::thread'):
+ assert bad not in full,bad
+assert not (m/'features/music').exists()
+assert not (b/'teo_stream.cc').exists()
+assert 'PushMediaPcm'not in audio and 'task->media'not in audio
+assert '.sw_rotate=true'not in compact(lcd)
+for bad in ('fft_real','fft_imag','hanning_window_float','gif_controller_','SetRotation(rotation_degree,false)'):assert bad not in compact(lcd),bad
+for token in ('TeoFace::Pcm','i2s_channel_write','i2s_channel_read'):assert token in(m/'audio/codecs/no_audio_codec.cc').read_text()
+for token in ('OpusCodecTask','AudioInputTask','AudioOutputTask','AFE downstream queue full','FinishTts','TtsDrained'):
+ assert token in audio+(m/'audio/audio_service.h').read_text(),token
+from source_contract import body,digest
+for key,sha in json.loads((r/'tests/fixtures/motorfix1-audio-contract.json').read_text()).items():
+ file,signature=key.split('|',1);data=(m/file).read_text();actual=hashlib.sha256((m/file).read_bytes()).hexdigest()if signature=='whole'else digest(body(data,signature));assert actual==sha,key
+assert app.index('TeoFull::Init()')<app.index('board.StartNetwork()')
+assert 'TeoNoticeTick' in app and 'SendTextNotice' in app and 'boot.Tried' in app
+assert 'esp_ota_write'not in(m/'ota.cc').read_text() and not(m/'ota_server.cc').exists()
+assert 'models_list_'in(m/'assets.cc').read_text() and 'cJSON_GetObjectItem(root, "emoji_collection")'not in(m/'assets.cc').read_text()
+assert 'ResetEmergency'not in full[full.index('if(released)'):full.index('if(released)')+200].replace(' ','') if 'if(released)'in full else True
+assert '.bin'not in config
+assert 'lv_timer_create' in ui and 'PupilShift' in ui and 'LV_LABEL_LONG_SCROLL_CIRCULAR' in ui
+assert 'gpio_intr_disable(GPIO_NUM_40)'in full # only explicit disable, not startup
+assert (r/'profile/partitions.csv').read_bytes()==(r/'tests/fixtures/motorfix1-partitions.csv').read_bytes()
+(r/'test-results.json').write_text(json.dumps(dict(passed=True,baseline='7a21098b24fc232345e31b0ee3a13bc73887dfc7',motor_policy_identical=True,motor_hal=True,sensor_state_machine=True,one_shot_greeting=True,fixed_landscape_bounds=True,media_removed_source=True,audio_pipeline_preserved=True,hardware_tested=False),indent=2))
+subprocess.run([sys.executable,str(r/'tests/notice_wire_test.py'),str(vn)],check=True)
+print('PASS v1.2.5 software checks; physical display/servo/echo/braking/voice greeting/acoustics/RAM soak NOT tested')

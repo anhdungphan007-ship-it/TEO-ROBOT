@@ -5,6 +5,8 @@
 namespace TeoMotor {
 void Init();
 bool Idle();
+bool Moving();
+bool ReadyForCommand();
 bool BeginMaintenance(int owner);
 void EndMaintenance(int owner);
 void RegisterTools();
