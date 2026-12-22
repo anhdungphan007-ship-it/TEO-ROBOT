@@ -21,6 +21,9 @@ assert not (b/'teo_stream.cc').exists()
 assert 'PushMediaPcm'not in audio and 'task->media'not in audio
 assert '.sw_rotate=true'not in compact(lcd)
 for bad in ('fft_real','fft_imag','hanning_window_float','gif_controller_','SetRotation(rotation_degree,false)'):assert bad not in compact(lcd),bad
+assert re.search(r'^#define TAG\s+"LcdDisplay"',lcd,re.M)
+for color in set(re.findall(r'\bDARK_[A-Z_]+_COLOR\b',lcd)):
+ assert re.search(r'^#define\s+'+color+r'\s+',lcd,re.M),color
 for token in ('TeoFace::Pcm','i2s_channel_write','i2s_channel_read'):assert token in(m/'audio/codecs/no_audio_codec.cc').read_text()
 for token in ('OpusCodecTask','AudioInputTask','AudioOutputTask','AFE downstream queue full','FinishTts','TtsDrained'):
  assert token in audio+(m/'audio/audio_service.h').read_text(),token

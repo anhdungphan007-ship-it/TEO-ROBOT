@@ -79,7 +79,7 @@ for n in ('teo_stream.cc','teo_stream.h','teo_stream_policy.h','teo_media_policy
 p=main/'assets.cc';s=p.read_text();a=s.index('#ifdef HAVE_LVGL',s.index('bool Assets::Apply()'));b=ifdef_end(s,a);s=s[:a]+'// Fixed TEO face uses built-in Vietnamese font; keep SR model above.\n'+s[b:];put(p,s)
 # Minimal fixed face UI while retaining the working SPI panel and LVGL partial-DMA driver.
 p=main/'display/lcd_display.cc';s=p.read_text();s=s.replace('#include "gif/lvgl_gif.h"\n','').replace('#include "esp32_sd_music.h"\n','')
-a=s.index('// ============================================================');b=s.index('// Color definitions for light theme',a);s=s[:a]+s[b:]
+a=s.index('// ============================================================');b=s.index('#define TAG ',a);s=s[:a]+s[b:]
 a=s.index('//Declare theme color');b=s.index('// Define dark theme colors',a);s=s[:a]+s[b:]
 s=method(s,'LcdDisplay::LcdDisplay(','''    width_=width;height_=height;
     InitializeLcdThemes();
