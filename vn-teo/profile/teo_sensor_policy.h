@@ -20,7 +20,7 @@ struct Guard {
     block = Block::Unknown;
   }
   void Sample(int raw, int64_t now) {
-    if (raw < MinCm || raw > MaxCm) {
+    if (raw < MinCm || raw > MaxCm || next >= 3 || count > 3) {
       Invalid();
       return;
     }
@@ -31,8 +31,22 @@ struct Guard {
     if (count < 3)
       count++;
     int sorted[3] = {history[0], history[1], history[2]};
-    std::sort(sorted, sorted + count);
-    cm = sorted[count / 2];
+    // Bounded compare/swap network: only initialized sample slots participate.
+    const auto swap_if_greater = [](int &a, int &b) {
+      if (a > b) {
+        const int tmp = a;
+        a = b;
+        b = tmp;
+      }
+    };
+    if (count >= 2)
+      swap_if_greater(sorted[0], sorted[1]);
+    if (count == 3) {
+      swap_if_greater(sorted[1], sorted[2]);
+      swap_if_greater(sorted[0], sorted[1]);
+    }
+    // Preserve the original upper median for two samples.
+    cm = count == 1 ? sorted[0] : sorted[1];
     // Never average away a near reading; safety uses raw AND filtered values.
     if (raw <= StopCm) {
       cm = raw;

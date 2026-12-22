@@ -12,6 +12,45 @@ static void Clear(Guard &g, int64_t start, int cm = 30) {
   }
 }
 int main() {
+  // All permutations/duplicates, including one/two-sample warmup.
+  for (int a = 11; a <= 16; ++a)
+    for (int b = 11; b <= 16; ++b)
+      for (int c = 11; c <= 16; ++c) {
+        Guard filter;
+        filter.Sample(a, 0);
+        assert(filter.cm == a);
+        filter.Sample(b, 1);
+        assert(filter.cm == std::max(a, b));
+        filter.Sample(c, 2);
+        int reference[3] = {a, b, c};
+        std::sort(reference, reference + 3);
+        assert(filter.cm == reference[1]);
+        reference[0] = a; reference[1] = b; reference[2] = c;
+        for (int t = 3; t < 80; ++t) {
+          const int raw = 11 + (t * 37) % 390;
+          reference[t % 3] = raw;
+          int ordered[3] = {reference[0], reference[1], reference[2]};
+          std::sort(ordered, ordered + 3);
+          filter.Sample(raw, t);
+          assert(filter.cm == ordered[1]);
+          assert(filter.count == 3 && filter.next < 3);
+        }
+      }
+  for (unsigned bad : {3u, 4u, ~0u}) {
+    Guard filter;
+    filter.next = bad;
+    filter.Sample(30, 0);
+    assert(filter.block == Block::Unknown && filter.measured == -1);
+    assert(filter.next == 0 && filter.count == 0);
+  }
+  for (unsigned bad : {4u, ~0u}) {
+    Guard filter;
+    filter.count = bad;
+    filter.Sample(30, 0);
+    assert(!filter.Allowed(0, true) && filter.measured == -1);
+    assert(filter.next == 0 && filter.count == 0);
+  }
+
   Guard g;
   assert(!g.Allowed(0, true));
   assert(g.block == Block::Unknown);
