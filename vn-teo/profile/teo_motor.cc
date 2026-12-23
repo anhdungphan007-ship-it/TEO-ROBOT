@@ -21,6 +21,7 @@
 #include <charconv>
 #include <cstdio>
 #include <mutex>
+#include <atomic>
 namespace {
 std::mutex mu;
 teo::Engine engine;
@@ -28,6 +29,9 @@ esp_timer_handle_t timer = nullptr;
 bool ready = false;
 bool auto_enabled = false;
 uint64_t auto_epoch=0;
+std::atomic<int> auto_speed{teo_auto::Duty};
+int64_t auto_deadline=0, web_lease=0;
+constexpr int64_t WebLeaseMs=500;
 int maintenance_owner = 0;
 const char *last_reject = "";
 int64_t Now() { return esp_timer_get_time() / 1000; }
@@ -65,7 +69,7 @@ void Write() {
   }
   if (failed) {
     engine.fault = true;
-    auto_enabled = false;
+    auto_enabled = false;auto_deadline=0;web_lease=0;
     stop_reason = "LEDC error";
     engine.Stop(Now());
     for (int i = 0; i < 4; i++)
@@ -73,30 +77,49 @@ void Write() {
     Low();
   }
 }
+void Revoke(){auto_enabled=false;auto_deadline=0;web_lease=0;}
+bool LocalReady(){return ready&&!engine.fault&&!engine.emergency&&!engine.inhibited;}
+bool BeginAutoLocked(int64_t deadline=0){
+  if(!LocalReady()||engine.Moving()||auto_enabled)return false;
+  engine.Invalidate();auto_enabled=true;auto_deadline=deadline;++auto_epoch;return true;
+}
+void SetSpeedLocked(int duty){
+  engine.speed=((std::clamp(duty,40,100)+2)/5)*5;auto_speed=teo_auto::AutoDuty(engine.speed);
+  if (engine.Moving() && (!auto_enabled || engine.active_action==teo::Action::Forward)) {
+    if(!auto_enabled && !web_lease && engine.diagnostic)return; // preserve serial test duty
+    const int effective=auto_enabled?auto_speed.load():web_lease&&engine.active_action==teo::Action::Backward?std::min(engine.speed,40):web_lease?std::min(engine.speed,60):engine.speed;
+    engine.target_left=engine.direction_left*effective*engine.trim_left/100;
+    engine.target_right=engine.direction_right*effective*engine.trim_right/100;
+  }
+}
 void Tick(void *) {
   std::lock_guard<std::mutex> lock(mu);
   auto now = Now();
+  if((web_lease&&now>=web_lease)||(auto_deadline&&now>=auto_deadline)){
+    Revoke();engine.Stop(now);stop_reason="local lease/deadline";
+  }
 #if !defined(TEO_HOST_TEST) || defined(TEO_HOST_SENSOR_TEST)
   if (engine.Moving()) {
     if (const char *block = TeoFull::MotionBlock()) {
       stop_reason = block;
-      if (!auto_enabled || TeoFull::HardMotionBlock()) auto_enabled = false;
+      if (!auto_enabled || TeoFull::HardMotionBlock()) Revoke();
       engine.Stop(now);
     }
   }
 #endif
   if (engine.Moving() && now >= engine.deadline) {
-    if(auto_enabled && engine.active_action==teo::Action::Forward) auto_enabled=false;
+    if(auto_enabled && engine.active_action==teo::Action::Forward) Revoke();
+    if(!auto_enabled)web_lease=0;
     stop_reason = "deadline";
   }
 #if !defined(TEO_HOST_TEST) || defined(TEO_HOST_SENSOR_TEST)
   if (auto_enabled && engine.Moving() && engine.active_action == teo::Action::Forward &&
-      TeoFull::FrontNear()) {
+      TeoFull::FrontNear(teo_auto::AvoidForDuty(auto_speed.load()))) {
     engine.Stop(now);
-    stop_reason = "auto avoid 30cm";
+    stop_reason = "auto speed-dependent avoid";
   }
 #endif
-  engine.Tick(now);
+  engine.Tick(now, (engine.Moving() && (auto_enabled||web_lease) && now-motion_started<200)?8:2);
   Write();
   static int64_t last_log = 0;
   static bool was_moving = false;
@@ -109,7 +132,7 @@ void Tick(void *) {
     bool nonzero=false;
     for(int i=0;i<4;i++) nonzero |= ledc_get_duty(LEDC_LOW_SPEED_MODE,static_cast<ledc_channel_t>(i))!=0;
     if(nonzero) {
-      auto_enabled=false;engine.fault=true;engine.Stop(now);
+      Revoke();engine.fault=true;engine.Stop(now);
       for(int i=0;i<4;i++)ledc_stop(LEDC_LOW_SPEED_MODE,static_cast<ledc_channel_t>(i),0);
       Low();stop_reason="PWM zero readback mismatch";
       ESP_LOGE("TeoMotor","PWM readback nonzero 30ms after STOP; latched fault");
@@ -141,6 +164,7 @@ void Tick(void *) {
   was_moving = engine.Moving();
 }
 void Disconnect(void *, esp_event_base_t, int32_t, void *) {
+  TeoMotor::WebRelease();
   TeoMotor::Session(false);
 }
 std::string StatusLocked() {
@@ -168,7 +192,7 @@ std::string StatusLocked() {
   if (!lock) lock = TeoFull::MotionBlock();
 #endif
   if (!lock) lock = "san_sang";
-  return std::string(b) + "\nKhóa hiện tại: " + lock +
+  return std::string(b) + "\nAUTO duty: "+std::to_string(auto_speed.load())+"%\nKhóa hiện tại: " + lock +
          "\nLần PWM hoàn tất: " + std::to_string(last_run_ms) +
          " ms; " + last_run_stop;
 }
@@ -184,7 +208,7 @@ bool BeginMaintenance(int owner) {
   std::lock_guard<std::mutex> lock(mu);
   if (maintenance_owner)
     return false;
-  auto_enabled = false;
+  Revoke();
   maintenance_owner = owner;
   engine.inhibited = true;
   stop_reason = "maintenance";
@@ -286,7 +310,7 @@ void ResetEmergency() {
 }
 void Stop() {
   std::lock_guard<std::mutex> lock(mu);
-  auto_enabled = false;
+  Revoke();
   if (engine.Moving())
     stop_reason = "stop command/button/hard fault";
   engine.Stop(Now());
@@ -296,11 +320,7 @@ void Stop() {
 bool AutoEnable() {
   std::lock_guard<std::mutex> lock(mu);
   if (auto_enabled) return true;
-  if (!ready || engine.fault || engine.emergency || engine.inhibited || engine.Moving()) return false;
-  engine.Invalidate();
-  auto_enabled = true;
-  ++auto_epoch;
-  return true;
+  return BeginAutoLocked();
 }
 bool AutoEnabled() { std::lock_guard<std::mutex> lock(mu); return auto_enabled; }
 uint64_t AutoEpoch() { std::lock_guard<std::mutex> lock(mu); return auto_epoch; }
@@ -311,22 +331,69 @@ void AutoBrake() {
   engine.Stop(Now());
   if (ready) Write();
 }
-bool AutoDrive(int direction, uint64_t epoch) {
+bool AutoDrive(int direction, uint64_t epoch, int reverse_ms) {
   std::lock_guard<std::mutex> lock(mu);
   if (!auto_enabled || (epoch && epoch!=auto_epoch) || !ready || engine.fault || engine.emergency || engine.inhibited) return false;
 #if !defined(TEO_HOST_TEST) || defined(TEO_HOST_SENSOR_TEST)
-  if (!TeoFull::MotionAllowed() || (direction==0 && TeoFull::FrontNear())) return false;
+  if (!TeoFull::MotionAllowed() || (direction==0 && TeoFull::FrontNear(teo_auto::AvoidForDuty(auto_speed.load())))) return false;
 #endif
   if (engine.Moving()) {
     if (direction!=0 || engine.active_action!=teo::Action::Forward) return false;
     engine.deadline=Now()+teo_auto::PulseMs;
     return true;
   }
-  const auto action=direction==0?teo::Action::Forward:direction<0?teo::Action::Left:teo::Action::Right;
+  if(direction==2&&(reverse_ms<=0||reverse_ms>2000))return false;
+  const auto action=direction==0?teo::Action::Forward:direction==2?teo::Action::Backward:direction<0?teo::Action::Left:teo::Action::Right;
   // Bounded local commands use the same signed PWM and dead time, not an AI session grant.
-  const bool ok=engine.Start({action,direction==0?teo_auto::PulseMs:teo_auto::TurnMs,teo_auto::Duty},Now(),true);
+  const bool ok=engine.Start({action,direction==0?teo_auto::PulseMs:direction==2?reverse_ms:teo_auto::TurnMs,
+    direction==0?auto_speed.load():direction==2?teo_auto::ReverseDuty:teo_auto::TurnDuty},Now(),true);
   if(ok) {motion_started=Now();stop_reason="auto pulse";last_reject="";}
   return ok;
+}
+int AutoSpeed(){return auto_speed.load();}
+bool WebAutoMode(){
+  std::lock_guard<std::mutex> lock(mu);
+#if !defined(TEO_HOST_TEST) || defined(TEO_HOST_SENSOR_TEST)
+  if(TeoFull::HardMotionBlock())return false;
+#endif
+  if(!LocalReady())return false;
+  Revoke();engine.Stop(Now());if(ready)Write();return BeginAutoLocked();
+}
+int SelectedSpeed(){std::lock_guard<std::mutex> lock(mu);return engine.speed;}
+bool SetSpeed(int duty){
+  std::lock_guard<std::mutex> lock(mu);
+  if(!LocalReady()||!teo_auto::SpeedValid(duty))return false;
+  SetSpeedLocked(duty);return true;
+}
+bool WebPress(int direction){
+  std::lock_guard<std::mutex> lock(mu);
+  if(direction<0||direction>3||!LocalReady()||engine.Moving()||auto_enabled||web_lease)return false;
+#if !defined(TEO_HOST_TEST) || defined(TEO_HOST_SENSOR_TEST)
+  if(TeoFull::HardMotionBlock() || (direction!=0&&!TeoFull::MotionAllowed()))return false;
+#endif
+  const auto now=Now();
+  if(direction==0){
+    if(!BeginAutoLocked())return false;
+  }else{
+    const auto action=direction==1?teo::Action::Backward:direction==2?teo::Action::Left:teo::Action::Right;
+    if(!engine.Start({action,WebLeaseMs,direction==1?40:std::min(engine.speed,60)},now,true))return false;
+    motion_started=now;stop_reason="web hold";
+  }
+  web_lease=now+WebLeaseMs;return true;
+}
+bool WebRenew(){
+  std::lock_guard<std::mutex> lock(mu);const auto now=Now();
+  if(!web_lease||now>=web_lease||!LocalReady()||(!engine.Moving()&&!auto_enabled))return false;
+  web_lease=now+WebLeaseMs;if(!auto_enabled)engine.deadline=web_lease;return true;
+}
+void WebRelease(){
+  std::lock_guard<std::mutex> lock(mu);
+  if(!web_lease)return;
+  Revoke();engine.Stop(Now());if(ready)Write();stop_reason="web release";
+}
+void EmergencyStop(){
+  std::lock_guard<std::mutex> lock(mu);
+  Revoke();engine.emergency=true;engine.Stop(Now());if(ready)Write();stop_reason="emergency";
 }
 bool StartSerialDiagnostic(bool left_motor, int duty, int hz) {
   return StartSerialDiagnostic(left_motor, !left_motor, false, duty, hz);
@@ -379,8 +446,8 @@ bool HandleSerial(std::string_view line) {
         const auto last = std::from_chars(first.ptr + 1, end, duration);
         valid = last.ec == std::errc{} && last.ptr == end;
       }
-      if (!valid || (duty != 40 && duty != 75 && duty != 100) || duration <= 0) {
-        ESP_LOGI("TeoMotor", "Serial: %.*s [40/75/100 duration_ms]", int(name.size()), name.data());
+      if (!valid || !teo_auto::SpeedValid(duty) || duration <= 0) {
+        ESP_LOGI("TeoMotor", "Serial: %.*s [40..100 step5 duration_ms]", int(name.size()), name.data());
         return true;
       }
     }
@@ -448,12 +515,23 @@ void Stt(const std::string &text) {
                           action == teo::Action::Lock;
     const bool allowed = stopping || action == teo::Action::Status ||
         (!auto_enabled && ready && !block && !engine.emergency && !engine.fault && !engine.inhibited);
-    if (stopping) auto_enabled = false;
+    if (stopping) Revoke();
     if (stopping)
       stop_reason = action == teo::Action::Emergency ? "dung_khan_cap_giong_noi" : "voice stop";
     const bool was_moving = engine.Moving();
-    const bool executed = stopping || (parsed && engine.grant &&
-        engine.Execute(engine.generation, now, allowed));
+    bool executed=stopping;
+    if(!executed&&parsed&&fresh&&engine.grant&&LocalReady()){
+      if(action==teo::Action::Speed||action==teo::Action::Faster||action==teo::Action::Slower){
+        const auto c=engine.command;
+        int duty=action==teo::Action::Speed?c.speed:(auto_enabled?auto_speed.load():engine.speed)+(action==teo::Action::Faster?1:-1)*(c.speed?c.speed:5);
+        duty=std::clamp(duty,40,100);SetSpeedLocked(duty);engine.Invalidate();executed=true;
+      }else if(action==teo::Action::Forward && !auto_enabled && !web_lease) {
+#ifndef TEO_HOST_TEST
+        if(!TeoFull::HardMotionBlock())
+#endif
+        {auto_speed=teo_auto::AutoDuty(engine.speed);executed=BeginAutoLocked(now+std::clamp<int64_t>(engine.command.ms<0?10000:engine.command.ms,100,60000));}
+      }else {if(teo::IsDrive(action)&&engine.command.ms<0)engine.command.ms=3000;executed=engine.Execute(engine.generation,now,allowed);}
+    }
     if (!parsed && fresh)
       last_reject = "cau_lenh_chua_ho_tro";
     if (parsed && !executed)
@@ -550,6 +628,11 @@ void RegisterTools() {
                 if (!extend) return std::string("Không thể gia hạn lệnh motor hiện tại.");
                 engine.deadline += c.ms;
                 return std::string("Đã gia hạn thời hạn PWM. ") + StatusLocked();
+              }
+              if(plan.count==1&&plan.steps[0].action==teo::Action::Forward&&safe&&engine.online&&now<=engine.grant_until){
+                auto_speed=teo_auto::AutoDuty(plan.steps[0].speed?plan.steps[0].speed:engine.speed);
+                if(BeginAutoLocked(now+std::clamp<int64_t>(plan.steps[0].ms<0?10000:plan.steps[0].ms,100,60000)))
+                  return std::string("Tiến có hỗ trợ tránh vật cản. ")+StatusLocked();
               }
               if (!engine.ExecutePlan(plan, engine.generation, now, safe))
                 return std::string("Lệnh motor bị từ chối: ") +

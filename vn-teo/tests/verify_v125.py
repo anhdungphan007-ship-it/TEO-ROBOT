@@ -4,12 +4,16 @@ import hashlib,json,subprocess,sys,tempfile,re
 r=Path(__file__).resolve().parents[1];vn=Path(sys.argv[1]);m=vn/'main';b=m/'boards/bread-compact-wifi-lcd'
 def compact(s):return ''.join(s.split())
 with tempfile.TemporaryDirectory()as tmp:
- for name in ('motor_driver','motor_policy','face_pcm','audio_ota','smart_sensor','auto_policy','auto_driver'):
+ for name in ('motor_driver','motor_policy','face_pcm','audio_ota','smart_sensor','auto_policy','auto_driver','web_policy'):
   out=Path(tmp)/name
   subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(r/'tests/stubs'),str(r/'tests'/f'{name}_test.cpp'),'-o',str(out)],check=True)
   subprocess.run([str(out)],check=True)
   if name=='motor_driver':subprocess.run([str(out),'fault'],check=True)
 
+web=(b/'teo_web.cc').read_text();assert 'X-TEO-PIN' in web and 'HTTP_POST' in web and 'config.server_port=8080' in web
+html=(b/'teo_web_ui.h').read_text();js=html.split('<script>',1)[1].split('</script>',1)[0]
+with tempfile.TemporaryDirectory() as d:
+ p=Path(d)/'web.js';p.write_text(js);subprocess.run(['node','--check',str(p)],check=True)
 config=(b/'config.h').read_text();lcd=(m/'display/lcd_display.cc').read_text();ui=(m/'display/teo_face_ui.inc').read_text();audio=(m/'audio/audio_service.cc').read_text();app=(m/'application.cc').read_text();mcp=(m/'mcp_server.cc').read_text();full=(b/'teo_full.cc').read_text();cmake=(m/'CMakeLists.txt').read_text()
 for token in ('TEO_AUTO_START','TEO_AUTO_STOP','TEO_AUTO_STATUS','TEO_SENSOR_STATUS','TEO_SCAN_STATUS','TEO_MOTOR_STATUS','TEO_RAM_STATUS','self.auto.start','self.auto.stop','self.auto.status','teo_auto::Navigator','TeoMotor::AutoDrive'):
  assert token in full,token
@@ -59,5 +63,5 @@ assert '.bin'not in config
 assert 'lv_timer_create' in ui and 'PupilShift' in ui and 'LV_LABEL_LONG_SCROLL_CIRCULAR' in ui
 assert 'gpio_intr_disable(GPIO_NUM_40)'in full # only explicit disable, not startup
 assert (r/'profile/partitions.csv').read_bytes()==(r/'tests/fixtures/motorfix1-partitions.csv').read_bytes()
-(r/'test-results.json').write_text(json.dumps(dict(passed=True,baseline='ba152849210f4f9ceb2f27648598a5092584fc5b',motor_policy_regression=True,motor_hal=True,sensor_state_machine=True,autonomous_state_machine=True,autonomous_pwm_offline=True,local_one_shot_notice=True,afe_lifecycle_source_checks=True,fixed_landscape_bounds=True,media_removed_source=True,audio_pipeline_contract_except_afe_lifecycle=True,hardware_tested=False),indent=2))
-print('PASS v2.0.1 software checks; physical display/servo/echo/braking/local boot cue/acoustics/RAM soak NOT tested')
+(r/'test-results.json').write_text(json.dumps(dict(passed=True,baseline='7862a440b55951b8343af947de3edf6d0620bcf3',motor_policy_regression=True,motor_hal=True,sensor_state_machine=True,autonomous_state_machine=True,autonomous_pwm_offline=True,local_one_shot_notice=True,afe_lifecycle_source_checks=True,fixed_landscape_bounds=True,media_removed_source=True,audio_pipeline_contract_except_afe_lifecycle=True,web_auth_policy=True,web_lease_hal=True,web_js_syntax=True,hardware_tested=False),indent=2))
+print('PASS v2.0.2 software checks; physical display/servo/echo/braking/local boot cue/acoustics/RAM soak NOT tested')

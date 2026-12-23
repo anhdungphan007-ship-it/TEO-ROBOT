@@ -18,7 +18,7 @@ for line in ['CONFIG_USE_WECHAT_MESSAGE_STYLE=y','CONFIG_WEATHER_IDLE_DISPLAY_EN
 flash=json.loads((build/'flasher_args.json').read_text())['flash_files']
 expected={0:'bootloader.bin',0x8000:'partition-table.bin',0xf000:'ota_data_initial.bin',0x20000:f'teo-xiaozhi-vn-{version}-app.bin'}
 assert {int(k,0) for k in flash}==set(expected),flash
-report={'hardware_tested':False,'lvgl_commit':lvgl_sha,'upstream_commit':'137deb6791a93e4571dc6e183d1c0960ed8b22af','idf_version':subprocess.check_output(['idf.py','--version'],text=True).strip(),'files':[],'nvs_preserved':[{'offset':'0x9000','size':'0x6000'},{'offset':'0xC20000','size':'0x3E0000'}],'old_teo_ota_compatible':False,'motor_tools':True,'native_streaming':True,'software_tests':tests,'version':version,'baseline_commit':'ba152849210f4f9ceb2f27648598a5092584fc5b','max_motor_ms':None,'default_motor_ms':None,'max_pwm_percent':100,'aec_enabled':False,'ota_client_implemented':True,'public_distribution':True,'public_visibility_requires_security_audit':True,'psram_expected_bytes':8388608,'ram_runtime_metrics':'Actual ELF static comparison; runtime heap requires device measurement','configuration_namespaces_unchanged_from_native_v1':True}
+report={'hardware_tested':False,'lvgl_commit':lvgl_sha,'upstream_commit':'137deb6791a93e4571dc6e183d1c0960ed8b22af','idf_version':subprocess.check_output(['idf.py','--version'],text=True).strip(),'files':[],'nvs_preserved':[{'offset':'0x9000','size':'0x6000'},{'offset':'0xC20000','size':'0x3E0000'}],'old_teo_ota_compatible':False,'motor_tools':True,'native_streaming':True,'software_tests':tests,'version':version,'baseline_commit':'7862a440b55951b8343af947de3edf6d0620bcf3','max_motor_ms':None,'default_motor_ms':None,'max_pwm_percent':100,'aec_enabled':False,'ota_client_implemented':True,'public_distribution':True,'public_visibility_requires_security_audit':True,'psram_expected_bytes':8388608,'ram_runtime_metrics':'Actual ELF static comparison; runtime heap requires device measurement','configuration_namespaces_unchanged_from_native_v1':True}
 for offset,path in sorted(flash.items(),key=lambda p:int(p[0],0)):
  addr=int(offset,0);src=build/path;data=src.read_bytes();name=expected[addr]
  if addr==0x20000: assert len(data)<0x600000 and data[0]==0xe9
@@ -81,12 +81,12 @@ for name in ('bootloader.bin', 'partition-table.bin', 'ota_data_initial.bin'):
 }, indent=2))
 # Compare with the exact released base, regardless of release-list pagination.
 import urllib.request
-url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/v2.0.0-testing"
+url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/v2.0.1-testing"
 req = urllib.request.Request(url, headers={'Authorization': 'Bearer '+os.environ['GH_TOKEN']})
 with urllib.request.urlopen(req, timeout=30) as response:
     baseline = json.load(response)
-assert baseline['target_commitish'] == 'ba152849210f4f9ceb2f27648598a5092584fc5b'
-baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-2.0.0-app.bin')
+assert baseline['target_commitish'] == '7862a440b55951b8343af947de3edf6d0620bcf3'
+baseline_bytes = next(a['size'] for a in baseline['assets'] if a['name'] == 'teo-xiaozhi-vn-2.0.1-app.bin')
 report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500,
               baseline_commit=baseline['target_commitish'],
               ota_client_implemented=False, usb_only=True,
@@ -96,7 +96,7 @@ report.update(commit=os.environ['GITHUB_SHA'], motor_default_hz=500,
               elf_sha256=hashlib.sha256(elf.read_bytes()).hexdigest())
 from memory_report import create
 memory=create(out,elf,baseline,version)
-report.update(media_removed=True,fixed_display=[160,128],sensor_default_enabled=True,obstacle_stop_cm=10,autonomous_avoid_cm=30,autonomous_default_enabled=False,obstacle_release_valid_ms=1000,automatic_obstacle_replay=False,hardware_tested=False,memory_static_before=memory['before'],memory_static_after=memory['after'])
+report.update(media_removed=True,fixed_display=[160,128],sensor_default_enabled=True,obstacle_stop_cm=10,autonomous_avoid_cm_range=[30,47],autonomous_pwm_default=60,autonomous_pwm_cap=75,web_enabled_at_boot=False,web_lease_ms=500,reverse_max_ms=2000,autonomous_default_enabled=False,obstacle_release_valid_ms=1000,automatic_obstacle_replay=False,hardware_tested=False,memory_static_before=memory['before'],memory_static_after=memory['after'])
 # Preserve shared audio/display versions, not whatever the registry serves today.
 import yaml
 shared=json.loads((vn/'teo-shared-dependencies.json').read_text());resolved=yaml.safe_load((vn/'dependencies.lock').read_text())['dependencies']

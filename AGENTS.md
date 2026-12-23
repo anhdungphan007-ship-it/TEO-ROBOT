@@ -1,3 +1,8 @@
+# Nhiệm vụ hiện hành: TÈO v2.0.2 WIFI CONTROL & MOTOR
+Base chính xác v2.0.1-testing 7862a440b55951b8343af947de3edf6d0620bcf3; branch feature/teo-v2.0.2. Giữ GPIO, Tiểu Trí, nguồn, audio, NVS/partition/bootloader và release cũ. Thêm HTTP LAN tùy chọn, mặc định tắt; một task chỉ khi bật, PIN ghép nối, lease 500ms, STOP ưu tiên. 13 mức PWM 40–100; tự hành mặc định 60, cap75; lùi có điều kiện tối đa 2s chỉ theo đoạn vừa tiến ước lượng, không lặp, không bỏ khóa ECHO/10cm. Giảm redraw trong servo settle, không khẳng định chữa nhiễu điện. Kiểm thử host trước một lượt GitHub-hosted Ubuntu; APP-only Testing; không Stable hoặc nạp robot.
+
+---
+
 # Nhiệm vụ hiện hành: TÈO v2.0.1 SMART AUTONOMOUS & VOICE FIX
 Phạm vi này ưu tiên hơn nhiệm vụ v1.2.5 lịch sử bên dưới. Parent ba152849210f4f9ceb2f27648598a5092584fc5b; branch feature/teo-v2.0.1. Giữ nguyên GPIO, nguồn Tiểu Trí, partition/bootloader/NVS, không xóa nhánh/release cũ. Chỉ sửa notice Detect/maintenance, AFE lifecycle hẹp, tự hành fail-safe và voice/PWM liên quan. Không task mới, không thêm media/OTA/camera/SLAM, không chạy self-hosted. Host safety checks trước một lượt build ESP-IDF5.5.1 GitHub-hosted Ubuntu. Theo dõi workflow tới kết thúc, chỉ xuất APP-only v2.0.1-testing khi đạt, không Stable hoặc nạp robot. Không tự lùi mù; STOP/emergency/fault hủy quyền, ECHO/vật cản giữ nhiệm vụ nhưng dừng và đo lại. Báo cáo trung thực hardware chưa kiểm.
 

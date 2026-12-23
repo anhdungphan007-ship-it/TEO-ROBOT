@@ -5,6 +5,7 @@
 #include "teo_face.h"
 #include "teo_full_policy.h"
 #include "teo_motor.h"
+#include "teo_web.h"
 #include "teo_motor_policy.h"
 #include "teo_sensor_policy.h"
 #include "teo_auto_policy.h"
@@ -67,6 +68,7 @@ bool Servo(int a) {
   measured = 0;
   distance = -1;
   raw_distance = -1;
+  TeoFace::ServoMotion();
   if (ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4,
                     teo_full::ServoDuty(a)) != ESP_OK ||
       ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_4) != ESP_OK) {
@@ -150,10 +152,10 @@ bool StartAuto() {
 }
 std::string AutoStatus() {
   char b[160];
-  snprintf(b,sizeof(b),"AUTO %s %s scan L=%d C=%d R=%d cm",
+  snprintf(b,sizeof(b),"AUTO %s %s PWM=%d%% scan L=%d C=%d R=%d cm",
     TeoMotor::AutoEnabled()?"ON":"OFF",
     teo_auto::Name(static_cast<teo_auto::State>(auto_state.load())),
-    left_cm.load(),center_cm.load(),right_cm.load());
+    TeoMotor::AutoSpeed(),left_cm.load(),center_cm.load(),right_cm.load());
   return b;
 }
 void Console(void *) {
@@ -169,6 +171,15 @@ void Console(void *) {
       LogRam();
       if (!strcmp(line, "TEO_SYSTEM_STATUS"))
         ESP_LOGI("TeoSystem", "%s", TeoFull::Status().c_str());
+      continue;
+    }
+    if (!strcmp(line,"TEO_WEB_ON")||!strcmp(line,"TEO_WEB_OFF")) {
+      const bool on=!strcmp(line,"TEO_WEB_ON");Application::GetInstance().Schedule([on](){if(on)TeoWeb::Enable();else TeoWeb::Disable();});continue;
+    }
+    if (!strncmp(line,"TEO_SPEED ",10)) {
+      int duty=0;char extra=0;
+      if(sscanf(line+10,"%d %c",&duty,&extra)==1 && TeoMotor::SetSpeed(duty)) ESP_LOGI("TeoMotor","PWM selected=%d auto=%d",TeoMotor::SelectedSpeed(),TeoMotor::AutoSpeed());
+      else puts("TEO_SPEED 40..100 step 5; rejected");
       continue;
     }
     if (!strcmp(line,"TEO_AUTO_START")) {
@@ -190,6 +201,7 @@ void Console(void *) {
            "[1..10000ms]]]");
       puts("TEO_SYSTEM_STATUS | TEO_RAM_STATUS | TEO_TASK_STATUS | "
            "TEO_AUDIO_STATUS");
+      puts("TEO_WEB_ON | TEO_WEB_OFF | TEO_SPEED 40..100 step 5");
       puts("TEO_AUTO_START | TEO_AUTO_STOP | TEO_AUTO_STATUS | TEO_SENSOR_STATUS | TEO_SCAN_STATUS");
       puts("TEO_MIC_TEST | TEO_DAC_TEST 440/1000");
       continue;
@@ -282,6 +294,7 @@ void Hardware(void *) {
     if (now - last_audio >= 1000) {
       last_audio = now;
       TeoAudio::Tick();
+      if(TeoWeb::LowMemory())Application::GetInstance().Schedule([](){if(TeoWeb::LowMemory())TeoWeb::Disable();});
     }
     const bool down = gpio_get_level(GPIO_NUM_38) == 0;
     button_down = down;
@@ -378,7 +391,7 @@ void Hardware(void *) {
     const bool fresh=stamp2>=0 && stamp2<=now && now-stamp2<=teo_sensor::StaleMs &&
        (side || nav.state!=teo_auto::State::CenterScan || range.count>=2);
     const auto output=nav.Tick(now,{TeoMotor::AutoEnabled(),range.Allowed(now,centered),
-      fresh,TeoMotor::Moving(),side?side_sample:range.cm,side?side_sample:range.raw_cm,stamp2});
+      fresh,TeoMotor::Moving(),side?side_sample:range.cm,side?side_sample:range.raw_cm,stamp2,teo_auto::AvoidForDuty(TeoMotor::AutoSpeed())});
     const int prev_auto=auto_state.exchange(int(nav.state));
     left_cm=nav.left;center_cm=nav.center;right_cm=nav.right;
     if(prev_auto!=int(nav.state) && nav.state!=teo_auto::State::Off) {
@@ -404,8 +417,8 @@ void Hardware(void *) {
         scan=output!=Output::CenterServo;
         ok=Servo(output==Output::LeftServo?30:output==Output::RightServo?150:90);
         range.Invalid();side_sample=-1;side_count=0;side_stamp=-1;
-      } else if(output==Output::Forward || output==Output::TurnLeft || output==Output::TurnRight) {
-        ok=TeoMotor::AutoDrive(output==Output::Forward?0:output==Output::TurnLeft?-1:1,nav_epoch);
+      } else if(output==Output::Forward || output==Output::TurnLeft || output==Output::TurnRight || output==Output::Reverse) {
+        ok=TeoMotor::AutoDrive(output==Output::Forward?0:output==Output::Reverse?2:output==Output::TurnLeft?-1:1,nav_epoch,int(nav.reverse_ms));
       }
       if(!ok){
         if(TeoFull::HardMotionBlock()) TeoMotor::Stop();
@@ -428,7 +441,7 @@ void Hardware(void *) {
         scan = false;
       turn = now;
     }
-    if (now - last_view >= 80) {
+    if (now - last_view >= (now-servo_at.load()<350?200:80)) {
       last_view = now;
       TeoFace::Telemetry(angle, distance, !range.Allowed(now, centered), online,
                          moving);
@@ -519,7 +532,9 @@ const char *MotionBlock() {
     return "vat_can_hoac_cho_thong_thoang_1s";
   return nullptr;
 }
-bool FrontNear() { return distance<=teo_auto::AvoidCm || raw_distance<=teo_auto::AvoidCm; }
+bool FrontNear(int threshold) { return distance<=threshold || raw_distance<=threshold; }
+bool StartAutoLocal(){return StartAuto();}
+int Distance(){return distance.load();}
 bool HardMotionBlock() {return button_down || halted || !hardware_ok || !sensor;}
 bool MotionAllowed() { return MotionBlock() == nullptr; }
 void StateChanged(int state) {
@@ -548,7 +563,7 @@ size_t DacCount() { return dac; }
 std::string Status() {
   char b[224];
   const char *block = MotionBlock();
-  snprintf(b, sizeof(b), "TÈO v2.0.1 | HC:%dcm servo:%d | %s | AI:%s | I2S:%u",
+  snprintf(b, sizeof(b), "TÈO v2.0.2 | HC:%dcm servo:%d | %s | AI:%s | I2S:%u",
            distance.load(), angle.load(), block ? block : "Cảm biến thông thoáng",
            online ? "online" : "offline", unsigned(dac.load()));
   char counts[112];
@@ -558,6 +573,8 @@ std::string Status() {
 }
 void Observe(const std::string &text) {
   const auto s = teo::Normalize(text);
+  if(s=="bật điều khiển wifi"||s=="bật điều khiển wi-fi"||s=="bật điều khiển wi fi"){Application::GetInstance().Schedule([](){TeoWeb::Enable();});return;}
+  if(s=="tắt điều khiển wifi"||s=="tắt điều khiển wi-fi"||s=="tắt điều khiển wi fi"){Application::GetInstance().Schedule([](){TeoWeb::Disable();});return;}
   if(s=="đi khám phá" || s=="bật tự hành" || s=="tiếp tục tự hành" || s=="cho phép tiếp tục"){
     if(StartAuto())TeoFace::Priority("Đã bật tự hành",2000);
     return;

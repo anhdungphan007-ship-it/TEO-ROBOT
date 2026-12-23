@@ -8,9 +8,9 @@ namespace {
 std::mutex mu;
 char priority_text[512] = {};
 int64_t priority_until = 0;
-TeoFace::View v = {"TÈO v2.0.1 Testing", 1, TeoFace::Idle, 0, 0, 0};
+TeoFace::View v = {"TÈO v2.0.2 Testing", 1, TeoFace::Idle, 0, 0, 0};
 std::atomic<int> level{0};
-std::atomic<int64_t> pcm_at{0};
+std::atomic<int64_t> pcm_at{0}, servo_until{0};
 } // namespace
 namespace TeoFace {
 void Text(const char *s) {
@@ -73,6 +73,8 @@ void Pcm(const int16_t *data, size_t n) noexcept {
   level = teo_face::Envelope(data, n);
   pcm_at = esp_timer_get_time() / 1000;
 }
+void ServoMotion(){servo_until=esp_timer_get_time()/1000+300;}
+bool ServoSettling(){return esp_timer_get_time()/1000<servo_until.load();}
 View Snapshot() {
   std::lock_guard<std::mutex> l(mu);
   auto out = v;

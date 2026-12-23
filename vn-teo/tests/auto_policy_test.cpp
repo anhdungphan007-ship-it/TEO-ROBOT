@@ -50,6 +50,18 @@ int main(){
  assert(tick(3200,10,10,false,true)==Output::Brake && n.state==State::Recovery);
  assert(tick(3210,10,10,false)==Output::CenterServo);
  assert(tick(5210,-1,-1,false,false,false)==Output::CenterServo);
- assert(tick(7020,-1,-1,false,false,false)==Output::Brake);
+ assert(tick(7720,-1,-1,false,false,false)==Output::Brake);
+ n={};assert(tick(0,80,80)==Output::CenterServo);assert(tick(1000,80,80)==Output::Forward);
+ for(int t=1050;t<=5050;t+=50)assert(tick(t,80,80,true,true)==Output::Forward);
+ assert(tick(5100,25,25,true,true)==Output::Brake);
+ assert(tick(5250,25,25)==Output::LeftServo);
+ assert(tick(5550,20,20)==Output::CenterServo);
+ assert(tick(5850,25,25)==Output::RightServo);
+ assert(tick(6150,22,22)==Output::None);
+ assert(tick(6160,22,22)==Output::CenterServo&&n.state==State::ReverseCenter);
+ assert(tick(7300,25,25)==Output::Reverse&&n.reverse_ms==2000&&n.forward_ms==0);
+ assert(tick(7400,25,25,true,true)==Output::None);
+ assert(tick(7450,-1,-1,false,true,false)==Output::Brake&&n.state==State::Recovery);
+ static_assert(AutoDuty(100)==75 && AvoidForDuty(75)==47);
  std::cout<<"PASS: forward, raw 30/10, left/center/right, both turns, verify, blocked wait/retry, ECHO/stale, cancel\n";
 }

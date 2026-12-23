@@ -2,7 +2,8 @@
 from pathlib import Path
 import re,shutil,sys
 vn=Path(sys.argv[1]);root=Path(__file__).resolve().parents[1];main=vn/'main';board=main/'boards/bread-compact-wifi-lcd'
-for n in ('teo_sensor_policy.h','teo_face_policy.h','teo_auto_policy.h'):shutil.copy(root/'profile'/n,board/n)
+for n in ('teo_sensor_policy.h','teo_face_policy.h','teo_auto_policy.h','teo_web.cc','teo_web.h','teo_web_policy.h','teo_web_ui.h'):shutil.copy(root/'profile'/n,board/n)
+shutil.copy(root/"profile/teo_face_ui.inc",main/"display/teo_face_ui.inc")
 def put(p,s):p.write_text(s)
 def block_end(s,start):
  # Balanced C++ block, ignoring comments and quoted literals.

@@ -49,6 +49,7 @@ void LcdDisplay::TeoSetupFace() {
       80, this);
 }
 void LcdDisplay::TeoTickFace() {
+  if (TeoFace::ServoSettling()) return;
   try {
     auto v = TeoFace::Snapshot();
     const int64_t now = esp_timer_get_time() / 1000;
@@ -123,3 +124,4 @@ void LcdDisplay::TeoTickFace() {
   }
 }
 void LcdDisplay::SetStatus(const char *text) { TeoFace::Text(text); }
+

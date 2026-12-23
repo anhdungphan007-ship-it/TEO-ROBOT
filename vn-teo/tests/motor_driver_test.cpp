@@ -41,7 +41,7 @@ int main(int argc,char**){
  auto& tools=McpServer::GetInstance().tools;tools.at("self.motor.execute")(PropertyList(TestProperty{"move forward"}));
  // MCP must never generate motion from an old turn; fresh STT already executed it.
  auto generation=TeoMotor::Ticket();tools.at("self.motor.execute")(PropertyList());assert(generation==TeoMotor::Ticket());
- fake_now=2930;tick(nullptr);assert(pwm[0]>0&&pwm[1]==0&&pwm[2]>0&&pwm[3]==0);
+ assert(TeoMotor::AutoEnabled());assert(TeoMotor::AutoDrive(0));fake_now=2930;tick(nullptr);assert(pwm[0]>0&&pwm[1]==0&&pwm[2]>0&&pwm[3]==0);
  for (int duty : {40, 75, 100}) {
    engine.left = duty;
    Write();
@@ -52,9 +52,9 @@ int main(int argc,char**){
  fake_now=3310;tick(nullptr);assert(pwm[1]>0&&pwm[3]>0);TeoMotor::Session(false);for(int p:pwm)assert(p==0);
  TeoMotor::Session(true);TeoMotor::Listen(true);fake_now=4900;TeoMotor::Vad(false);TeoMotor::Vad(true);TeoMotor::Stt("mở khóa motor");
  fake_now=4910;TeoMotor::Vad(false);TeoMotor::Vad(true);TeoMotor::Stt("tiến hai giây");tools.at("self.motor.execute")(PropertyList(TestProperty{"move forward"}));
- fake_now=5000;tick(nullptr);TeoMotor::Speaker();tools.at("self.motor.stop")(PropertyList());for(int p:pwm)assert(p==0);
+ assert(TeoMotor::AutoDrive(0));fake_now=5000;tick(nullptr);TeoMotor::Speaker();tools.at("self.motor.stop")(PropertyList());for(int p:pwm)assert(p==0);
  fake_now=6700;TeoMotor::Vad(false);TeoMotor::Vad(true);TeoMotor::Stt("unlock motor");
- fake_now=6800;TeoMotor::Vad(false);TeoMotor::Vad(true);TeoMotor::Stt("tiến lên");tools.at("self.motor.execute")(PropertyList(TestProperty{"move forward"}));fail=true;fake_now=6810;tick(nullptr);for(int p:pwm)assert(p==0);
+ fake_now=6800;TeoMotor::Vad(false);TeoMotor::Vad(true);TeoMotor::Stt("tiến lên");tools.at("self.motor.execute")(PropertyList(TestProperty{"move forward"}));assert(TeoMotor::AutoDrive(0));fail=true;fake_now=6810;tick(nullptr);for(int p:pwm)assert(p==0);
  assert(TeoMotor::Status().find("Lỗi driver")!=std::string::npos);
  std::cout<<"PASS actual driver against host HAL: pins, boot, PWM legs, timer, session loss, STOP, LEDC error\n";
 }

@@ -156,10 +156,10 @@ inline Command Parse(std::string s) {
   else if (s == "khóa motor" || s == "khóa động cơ" || s == "lock motor" ||
            s == "khoa motor" || s == "khoa dong co")
     c.action = Action::Lock;
-  else if (s == "đi nhanh hơn" || s == "nhanh hơn" || s == "tăng tốc" ||
+  else if (s == "đi nhanh hơn" || s == "nhanh hơn" || s == "tăng tốc" || s == "tăng tốc độ" ||
            s == "speed up" || s == "chạy nhanh hơn" || s == "chay nhanh hon")
     c.action = Action::Faster;
-  else if (s == "đi chậm hơn" || s == "chậm hơn" || s == "giảm tốc" ||
+  else if (s == "đi chậm hơn" || s == "chậm hơn" || s == "giảm tốc" || s == "giảm tốc độ" ||
            s == "chậm lại" || s == "cham lai" || s == "chạy chậm" || s == "slow down" || s == "chạy chậm hơn" || s == "chay cham hon")
     c.action = Action::Slower;
   else if (s == "kiểm tra trạng thái motor" || s == "trạng thái motor" || s == "trạng thái robot" || s == "kiểm tra khoảng cách")
@@ -170,8 +170,10 @@ inline Command Parse(std::string s) {
     c = {Action::Speed, -1, 75};
   else if (s == "tốc độ 3" || s == "tốc độ cấp 3" || s == "cấp 3" || s == "toc do 3" || s == "speed 3")
     c = {Action::Speed, -1, 100};
+  else if(s=="tăng thêm 5%"||s=="tăng 5%"||s=="tăng thêm 10%"||s=="tăng 10%") c={Action::Faster,-1,s.find("10")!=std::string::npos?10:5};
+  else if(s=="giảm 5%"||s=="giảm thêm 5%"||s=="giảm 10%"||s=="giảm thêm 10%") c={Action::Slower,-1,s.find("10")!=std::string::npos?10:5};
   else
-    for (int n = 1; n <= 100; n++)
+    for (int n = 40; n <= 100; n+=5)
       if (s == "đặt tốc độ " + std::to_string(n) + " phần trăm" ||
           s == "tốc độ " + std::to_string(n) + "%" ||
           s == "đặt tốc độ " + std::to_string(n) + "%" ||
@@ -222,7 +224,7 @@ inline Plan ParsePlan(const std::string &text) {
     int speed = 0;
     if (speed_at != std::string::npos) {
       const auto speed_text = step.substr(speed_at + 2);
-      speed = speed_text == "40" ? 40 : speed_text == "75" ? 75 : speed_text == "100" ? 100 : 0;
+      for(int n=40;n<=100;n+=5)if(speed_text==std::to_string(n))speed=n;
       if (!speed) return {};
       step.resize(speed_at);
     }
@@ -380,8 +382,8 @@ struct Engine {
     if (c.action == Action::Unlock) return true; // Compatibility: no ordinary lock.
     if (c.action == Action::Faster || c.action == Action::Slower || c.action == Action::Speed) {
       speed = c.action == Action::Speed ? c.speed :
-          c.action == Action::Faster ? (speed < 40 ? 40 : speed < 75 ? 75 : 100) :
-                                       (speed > 75 ? 75 : 40);
+          c.action == Action::Faster ? std::clamp(speed+(c.speed?c.speed:5),40,100) :
+                                       std::clamp(speed-(c.speed?c.speed:5),40,100);
       if (Moving() && !diagnostic) Targets();
       return true;
     }
@@ -469,7 +471,7 @@ struct Engine {
     }
     return true;
   }
-  void Tick(int64_t now) {
+  void Tick(int64_t now,int ramp_step=2) {
     if (!Moving()) return;
     if (inhibited || (!online && !diagnostic) || fault || emergency) {
       Stop(now);
@@ -487,9 +489,9 @@ struct Engine {
     }
     if (!deadline || now < dead_until)
       return;
-    auto ramp = [](int value, int target) {
-      return value < target ? std::min(value + 2, target)
-                            : std::max(value - 2, target);
+    auto ramp = [ramp_step](int value, int target) {
+      return value < target ? std::min(value + ramp_step, target)
+                            : std::max(value - ramp_step, target);
     };
     left = ramp(left, target_left);
     right = ramp(right, target_right);

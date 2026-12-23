@@ -35,10 +35,10 @@ int main(){
  e.fault=true;e.Tick(16050);assert(!e.Moving()&&e.left==0);e.fault=false;
  e.trim_left=50;e.invert_right=true;
  CommandAt(e,"đặt tốc độ 40%",18000);assert(e.Execute(e.generation,18021));
- CommandAt(e,"đi nhanh hơn",18100);assert(e.Execute(e.generation,18121));assert(e.speed==75);
- CommandAt(e,"tiến lên",18200);assert(e.Execute(e.generation,18221));assert(e.target_left==37&&e.target_right==-75);
+ CommandAt(e,"đi nhanh hơn",18100);assert(e.Execute(e.generation,18121));assert(e.speed==45);
+ CommandAt(e,"tiến lên",18200);assert(e.Execute(e.generation,18221));assert(e.target_left==22&&e.target_right==-45);
  for(int i=0;i<50;i++){e.Tick(18230+i);}
- assert(abs(e.left)<=75&&abs(e.right)<=75);
+ assert(abs(e.left)<=45&&abs(e.right)<=45);
  auto deadline=e.deadline;
  CommandAt(e,"tốc độ 3",18290);assert(e.Execute(e.generation,18311));assert(e.deadline==deadline && e.target_right==-100);
  e.Tick(50000);assert(e.Moving());

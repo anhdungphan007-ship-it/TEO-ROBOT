@@ -1,12 +1,11 @@
-# TÈO v2.0.1 – SMART AUTONOMOUS & VOICE FIX (Testing)
+# TÈO v2.0.2 – WIFI CONTROL & MOTOR (Testing)
 
-Base chính xác: v2.0.0-testing, ba152849210f4f9ceb2f27648598a5092584fc5b. Tiểu Trí và GPIO cố định giữ nguyên.
+Base v2.0.1-testing, 7862a440b55951b8343af947de3edf6d0620bcf3. Không đổi GPIO, upstream Tiểu Trí, âm thanh, bootloader, NVS và partition.
 
-- Bỏ thông báo dài qua listen/detect, bỏ khóa maintenance do thông báo. Chỉ TFT và âm báo cục bộ nếu idle; không ngắt nghe/nói, tối đa một lần lúc boot.
-- Tự hành mặc định OFF. 40%, nhìn giữa khi đi, 30cm phanh/né, ≤10cm bảo vệ. Quét trái/giữa/phải sau dừng; nhiều mẫu sau ổn định, quay trái/phải bằng hai cặp motor khi khoảng trống quan sát đủ, kiểm tra lại chính diện. Không lùi mù.
-- Mất ECHO hoặc lối chật: dừng và giữ nhiệm vụ, chờ đo/quét lại. STOP, emergency, lỗi driver hủy nhiệm vụ. MQTT Goodbye thông thường không hủy.
-- AFE: loại Feed khi processor đã dừng, thế hệ phiên để bỏ fetch cũ, reset buffer và VAD nội bộ, fetch có thời hạn; giữ gain, Opus, frame, jitter, task cũ. Chưa chứng minh nguyên nhân duy nhất hay hết ringbuffer full trên thiết bị.
-- PWM đọc lại sau khoảng ổn định 30ms, khác 0 thì latch fault. Đọc thanh ghi không xác nhận dừng cơ khí.
-- Serial/MCP/voice chung driver. Không cấp quyền dịch chuyển bằng lời AI. Không media, OTA mới, camera, SLAM.
-- APP-only USB, không erase, active slot 0x20000 hoặc 0x620000. Không merged.bin.
-- Chưa Stable, không được tự hành không giám sát. Một HC-SR04 không đo phía sau, sát sàn, mọi góc; thân robot, trượt bánh và quãng phanh cần đo thật.
+- Chrome cùng Wi-Fi: nói “Bật điều khiển Wi-Fi” hoặc Serial TEO_WEB_ON. Mở IP:8080 hiện trên TFT/Serial, nhập PIN 8 chữ số. Một phiên điều khiển; tắt web hoặc khởi động lại để ghép phiên khác. Không mở cổng ra Internet. HTTP không mã hóa: chỉ dùng LAN tin cậy.
+- Giữ nút tiến/lùi/trái/phải, nhả dừng. Mất heartbeat 500ms dừng. Chuyển Thủ công/Tự hành và tốc độ từ điện thoại; STOP khẩn cấp khóa. Tự hành chỉ chạy nếu bật rõ ràng, không phụ thuộc Internet.
+- 13 mức PWM đặt 40–100%, bước5; tự hành mặc định60%, tối đa75%, né từ 30–47cm theo tốc độ; quay tối đa60%, lùi40%. Phanh cứng ≤10cm/Mất ECHO. Ramp khởi động nhanh hơn cho tự hành và web. Tiến bằng voice/web dùng navigator và hạn thời gian. PWM không phải tốc độ thực.
+- Nếu cả 3 hướng chật: lùi 1 lần tối đa2s, chỉ nếu có tiến thẳng gần đây, chính diện >10cm và ECHO hợp lệ; thời gian lùi không quá nửa thời gian tiến tích lũy; đo lại. Không có cảm biến sau, không xác nhận đường phía sau an toàn; giám sát trực tiếp, không dùng gần cầu thang.
+- Hạn chế cập nhật hình trong 300ms khi servo chuyển góc; không chứng minh hết sọc do sụt nguồn/nhiễu điện.
+- Web mặc định OFF; chỉ tạo task HTTP khi bật; kiểm tra RAM trước khi bật và tự tắt khi thiếu RAM. RAM runtime chưa đo.
+- APP-only USB, không erase, active slot 0x20000 hoặc 0x620000, không merged.bin. Không Stable; chưa thử robot thật.

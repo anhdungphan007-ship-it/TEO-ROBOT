@@ -18,5 +18,7 @@ void Priority(const char *s, int ms);
 void State(Mode m);
 void Emotion(const char *s);
 void Pcm(const int16_t *data, size_t n) noexcept;
+void ServoMotion();
+bool ServoSettling();
 View Snapshot();
 } // namespace TeoFace
