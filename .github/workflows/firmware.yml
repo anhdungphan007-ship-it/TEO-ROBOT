@@ -1,4 +1,4 @@
-name: TEO Xiaozhi VN v2.0.0 verification
+name: TEO Xiaozhi VN v2.0.1 verification
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       publish:
-        description: Publish v2.0.0 USB-only prerelease
+        description: Publish v2.0.1 USB-only prerelease
         type: boolean
         default: true
 permissions:

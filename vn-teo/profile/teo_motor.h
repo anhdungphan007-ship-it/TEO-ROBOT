@@ -27,5 +27,9 @@ void Stt(const std::string& text);
 void Speaker();
 uint64_t Ticket();
 bool ValidTicket(uint64_t ticket);
+struct McpScope { explicit McpScope(uint64_t ticket); ~McpScope(); McpScope(const McpScope&)=delete; };
+void EmergencyStop();
+bool WebPress(int direction); bool WebRenew(); void WebRelease();
+bool SetSpeed(int percent); int SelectedSpeed(); bool SafetyLocked();
 std::string Status();
 }

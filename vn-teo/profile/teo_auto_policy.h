@@ -19,12 +19,14 @@ struct Navigator {
           i.cm>=2 && i.cm<=400 && i.raw>=2 && i.raw<=400;
  }
  Output Tick(int64_t now,const Input& i){
-   if(!i.enabled){if(state!=State::Blocked)Enter(State::Off,now);return Output::None;}
+   if(!i.enabled){Enter(State::Off,now);return Output::None;}
+   if(state==State::Blocked && now-since<1000)return Output::None;
    if(state==State::Off||state==State::Blocked){left=right=-1;attempts=0;Enter(State::Center,now);return Output::CenterServo;}
    if(now<since)return Abort(now);
    if(state==State::Forward){
-     if(!i.fresh||!i.safe)return Abort(now);
+     if(!i.fresh)return Abort(now);
      if(i.cm<=AvoidCm||i.raw<=AvoidCm){Enter(State::LeftScan,now);return Output::LeftServo;}
+     if(!i.safe)return Abort(now);
      return Output::Forward;
    }
    if(state==State::Turn){
@@ -43,12 +45,13 @@ struct Navigator {
      if((left<=AvoidCm&&right<=AvoidCm)||++attempts>3)return Abort(now);
      turn_left=left>=right;Enter(State::Recenter,now);return Output::CenterServo;
    }
-   if(!i.safe)return Output::None;
    if(state==State::Recenter){
+     if(!i.safe)return Output::None;
      Enter(State::Turn,now);return turn_left?Output::TurnLeft:Output::TurnRight;
    }
    if(state==State::Center||state==State::Verify){
      if(i.cm<=AvoidCm||i.raw<=AvoidCm){Enter(State::LeftScan,now);return Output::LeftServo;}
+     if(!i.safe)return Output::None;
      attempts=0;Enter(State::Forward,now);return Output::Forward;
    }
    return Abort(now);

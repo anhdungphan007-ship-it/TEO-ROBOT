@@ -1,3 +1,8 @@
+# v2.0.1 Smart Motor & Web (current)
+- Exact baseline ba152849210f4f9ceb2f27648598a5092584fc5b, existing feature/teo-v2.0.0. No new branch. Keep GPIO, audio, bootloader, NVS and 6MB partitions unchanged.
+- Focused host checks then one hosted Ubuntu workflow_dispatch; stop immediately after activation, no polling. Testing APP-only, no old release deletion or stable promotion.
+- One PWM controller, bounded manual unless explicit continuous, scoped MCP ticket, emergency latch, local autonomous retry without blind reverse, 450ms web heartbeat. TFT/log notice only. No hardware claims from host/CI.
+
 # v1.2.5 Display & Smart Sensor scope
 - Exact baseline: feature/v1.2.2-motor-fix at7a21098b24fc232345e31b0ee3a13bc73887dfc7, released1.2.2-motorfix.1-testing. Do not inherit1.2.3/1.2.4. Branch feature/xiaozhi-vn-v1.2.5.
 - At most TWO full hosted Ubuntu builds for this task. Group host/module checks first; no ASUS, no artifact storage, no paid services.

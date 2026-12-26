@@ -28,5 +28,5 @@ int main(){
  TeoMotor::ResetEmergency();assert(TeoMotor::AutoEnable());
  assert(TeoMotor::AutoDrive(0));
  fake_now=1000;tick(nullptr);
- assert(!TeoMotor::AutoEnabled());for(int duty:pwm)assert(duty==0);
+ assert(TeoMotor::AutoEnabled());for(int duty:pwm)assert(duty==0);
 }

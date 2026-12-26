@@ -2,7 +2,7 @@
 from pathlib import Path
 import re,shutil,sys
 vn=Path(sys.argv[1]);root=Path(__file__).resolve().parents[1];main=vn/'main';board=main/'boards/bread-compact-wifi-lcd'
-for n in ('teo_sensor_policy.h','teo_face_policy.h','teo_auto_policy.h'):shutil.copy(root/'profile'/n,board/n)
+for n in ('teo_sensor_policy.h','teo_face_policy.h','teo_auto_policy.h','teo_web.cc','teo_web.h','teo_web_policy.h','teo_web_ui.h'):shutil.copy(root/'profile'/n,board/n)
 def put(p,s):p.write_text(s)
 def block_end(s,start):
  # Balanced C++ block, ignoring comments and quoted literals.
@@ -142,50 +142,29 @@ s=method(s,'void LcdDisplay::ClearQRCode()', '''    qr_code_displayed_=false;Dis
     if(canvas_buffer_){heap_caps_free(canvas_buffer_);canvas_buffer_=nullptr;}''')
 s=s.replace('    if(teo_motor_timer_)lv_timer_delete(teo_motor_timer_);','    ClearQRCode();\n    if(teo_motor_timer_)lv_timer_delete(teo_motor_timer_);',1)
 put(p,s)
-# Nonblocking one-shot notifications use the existing Xiaozhi listen/detect text path.
-# Wire acceptance is recorded separately from actual incoming TTS and PCM.
-p=main/'protocols/protocol.h';s=p.read_text().replace('    virtual void SendStartListening(', '    bool SendTextNotice(const std::string& text);\n    virtual void SendStartListening(');put(p,s)
-p=main/'protocols/protocol.cc';s=p.read_text();s+='''
-bool Protocol::SendTextNotice(const std::string& text){
- if(session_id_.empty()||text.empty()||text.size()>1024)return false;
- cJSON* j=cJSON_CreateObject();if(!j)return false;
- if(!cJSON_AddStringToObject(j,"session_id",session_id_.c_str())||!cJSON_AddStringToObject(j,"type","listen")||!cJSON_AddStringToObject(j,"state","detect")||!cJSON_AddStringToObject(j,"text",text.c_str())){cJSON_Delete(j);return false;}
- char* body=cJSON_PrintUnformatted(j);cJSON_Delete(j);if(!body)return false;
- bool ok=false;try{ok=SendText(body);}catch(...){ok=false;}cJSON_free(body);return ok;
-}
-''';put(p,s)
-p=main/'application.cc';s=p.read_text();s='#include "boards/bread-compact-wifi-lcd/teo_sensor_policy.h"\n'+s
+# TFT/log only; native detect remains reserved for wake words. No audio/maintenance changes.
+p=main/'application.cc';s=p.read_text();s='#include "boards/bread-compact-wifi-lcd/teo_web.h"\n'+s
 s+='''
 void Application::TeoNoticeTick(){
- static teo_sensor::Greeting boot;
- static bool notice_active=false,tts_seen=false;static int64_t notice_at=0;
+ static bool greeted=false;
+ static int64_t web_retry=0;
  const int64_t now=esp_timer_get_time()/1000;
- try{
- const bool connected=protocol_&&protocol_->IsAudioChannelOpened();TeoFull::AiOnline(connected);
- if(notice_active){
-  if(device_state_==kDeviceStateSpeaking||audio_service_.TtsActive())tts_seen=true;
-  if(!connected||now-notice_at>=15000||(tts_seen&&device_state_!=kDeviceStateSpeaking&&!audio_service_.TtsActive())){
-   notice_active=false;TeoMotor::EndMaintenance(4);
-   if(!tts_seen)ESP_LOGW(TAG,"System notice: no TTS confirmed; server may not support proactive text");
-  }else return;
+ const bool connected=protocol_&&protocol_->IsAudioChannelOpened();
+ TeoFull::AiOnline(connected);
+ if(!WifiStation::GetInstance().IsConnected()){
+   if(TeoWeb::Enabled())TeoWeb::Disable();
+ }else if(TeoWeb::LowMemory()){
+   TeoWeb::Disable();web_retry=now+30000;
+ }else if(!TeoWeb::Enabled()&&now>=web_retry){
+   web_retry=now+15000;TeoWeb::Enable();
  }
- if(boot.Offline(now,connected)){
-  TeoFace::Priority("Chưa kết nối Wi-Fi/Xiaozhi; cảm biến vẫn bảo vệ motor",10000);
-  if(!TeoAudio::Busy())PlaySound(Lang::Sounds::OGG_POPUP);
+ if(!greeted&&now>=8000){
+   greeted=true;
+   const auto say=TeoFull::GreetingText();
+   TeoFace::Priority(say.c_str(),3000);ESP_LOGI(TAG,"%s",say.c_str());
+ }else if(TeoFull::TakeReadyNotice()){
+   ESP_LOGI(TAG,"Đường đã thông thoáng; không phát lại lệnh motor");
  }
- const bool idle=(device_state_==kDeviceStateIdle||device_state_==kDeviceStateListening)&&!audio_service_.IsVoiceDetected()&&audio_service_.IsIdle()&&TeoMotor::Idle()&&!TeoMotor::AutoEnabled()&&!TeoAudio::Busy()&&!TeoFull::Halted();
- if(!connected||!idle)return;
- const bool greeting=boot.Ready(now,connected,idle,now>=8000);
- const bool cleared=!greeting&&TeoFull::TakeReadyNotice();
- if(!greeting&&!cleared)return;
- std::string say=greeting?TeoFull::GreetingText():"Đường đã thông thoáng. Tèo sẵn sàng di chuyển";
- if(!TeoMotor::BeginMaintenance(4))return;
- const bool accepted=protocol_->SendTextNotice("Chỉ đọc nguyên văn lời thông báo hệ thống sau, không điều khiển thiết bị hay gọi công cụ: "+say);
- if(greeting)boot.Tried(now,accepted);
- if(!accepted){TeoMotor::EndMaintenance(4);ESP_LOGW(TAG,"System notice send failed; no TTS success claim");return;}
- notice_active=true;tts_seen=false;notice_at=now;TeoFace::Priority(say.c_str(),15000);
- ESP_LOGI(TAG,"System notice queued; current reading, TTS not yet confirmed: %s",say.c_str());
- }catch(...){notice_active=false;TeoMotor::EndMaintenance(4);boot.Tried(now,false);ESP_LOGW(TAG,"System notice allocation failure; keep conversation and motor safety");}
 }
 ''';put(p,s)
 # Fail preparation if a media call accidentally survives in the selected runtime sources.
@@ -201,7 +180,7 @@ import subprocess
 formatter=shutil.which('clang-format')or str(Path.home()/'.local/bin/clang-format')
 assert Path(formatter).is_file(),formatter
 files=['application.cc','application.h','mcp_server.cc','assets.cc','audio/audio_service.cc','audio/audio_service.h','audio/codecs/no_audio_codec.cc','display/lcd_display.cc','display/lcd_display.h','display/teo_face_ui.inc','protocols/protocol.cc','protocols/protocol.h']
-files += ['boards/bread-compact-wifi-lcd/'+n for n in ('teo_full.cc','teo_sensor_policy.h','teo_face_policy.h','teo_face.cc','teo_face.h')]
+files += ['boards/bread-compact-wifi-lcd/'+n for n in ('teo_full.cc','teo_sensor_policy.h','teo_face_policy.h','teo_face.cc','teo_face.h','teo_web.cc','teo_web.h','teo_web_policy.h','teo_web_ui.h','teo_motor.cc','teo_motor.h','teo_motor_policy.h','teo_auto_policy.h')]
 subprocess.run([formatter,'-i']+[str(main/f)for f in files],check=True)
 
 subprocess.run([sys.executable,str(root/"scripts/pin_shared.py"),str(vn)],check=True)

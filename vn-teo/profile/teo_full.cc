@@ -142,8 +142,7 @@ void LogTasks() {
 #endif
 }
 bool StartAuto() {
-  if(!hardware_ok || !sensor || halted || button_down || scan || angle!=90 ||
-     !TeoFull::MotionAllowed()) return false;
+  if(!hardware_ok || !sensor || halted || button_down || scan) return false;
   return TeoMotor::AutoEnable();
 }
 std::string AutoStatus() {
@@ -334,12 +333,12 @@ void Hardware(void *) {
         else {side_sample=side_count?std::min(side_sample,cm):cm; if(++side_count>=2)side_stamp=now-int64_t(age_us/1000);}
       } else {
         range.Invalid();side_sample=-1;side_count=0;side_stamp=-1;
-        if(autonomous && now-servo_at.load()>=teo_auto::SettleMs) TeoMotor::Stop();
+        if(autonomous && now-servo_at.load()>=teo_auto::SettleMs) TeoMotor::AutoBrake();
       }
     }
     if (timeout) {
       range.Invalid();side_sample=-1;side_count=0;side_stamp=-1;
-      if(autonomous)TeoMotor::Stop();
+      if(autonomous)TeoMotor::AutoBrake();
     }
     const bool centered = sensor && hardware_ok && !scan && angle == 90 &&
                           now - servo_at.load() >= teo_sensor::SettleMs;
@@ -365,8 +364,9 @@ void Hardware(void *) {
                int(range.block), range.cm, range.raw_cm,
                static_cast<long long>(
                    range.measured < 0 ? -1 : now - range.measured));
-    if (!range.Allowed(now, centered) && moving)
-      TeoMotor::Stop();
+    if (!range.Allowed(now, centered) && moving) {
+      if(autonomous) TeoMotor::AutoBrake(); else TeoMotor::Stop();
+    }
     if (sensor && hardware_ok && now-servo_at.load()>=teo_auto::SettleMs &&
         now - last_ping >=
             (moving ? teo_sensor::MovingPingMs : teo_sensor::IdlePingMs)) {
@@ -389,9 +389,11 @@ void Hardware(void *) {
       TeoFace::Priority(label,1200);
     }
     using teo_auto::Output;
-    if(output==Output::Abort || (autonomous && (!hardware_ok || halted || button_down || !sensor))){
+    if(autonomous && (!hardware_ok || halted || button_down || !sensor)){
       TeoMotor::Stop();
-      TeoFace::Priority("Tự hành dừng – đường/cảm biến không an toàn",3500);
+    } else if(output==Output::Abort) {
+      TeoMotor::AutoBrake();
+      TeoFace::Priority("Tự hành chờ – đường/cảm biến không an toàn",2000);
     } else if(TeoMotor::AutoEnabled()) {
       bool ok=true;
       if(output==Output::LeftServo || output==Output::RightServo || output==Output::CenterServo){
@@ -403,7 +405,7 @@ void Hardware(void *) {
       } else if(output==Output::Forward || output==Output::TurnLeft || output==Output::TurnRight) {
         ok=TeoMotor::AutoDrive(output==Output::Forward?0:output==Output::TurnLeft?-1:1);
       }
-      if(!ok)TeoMotor::Stop();
+      if(!ok){TeoMotor::AutoBrake();nav.Abort(now);}
     }
     if (autonomous)scan_request=0;
     if (!autonomous && scan_request.exchange(0) && sensor && TeoMotor::Idle()) {
@@ -512,7 +514,10 @@ const char *MotionBlock() {
     return "vat_can_hoac_cho_thong_thoang_1s";
   return nullptr;
 }
-bool FrontNear() { return distance<=teo_auto::AvoidCm || raw_distance<=teo_auto::AvoidCm; }
+bool StartAutonomous() { return StartAuto(); }
+int Distance() { const auto stamp=measured.load();return angle==90&&stamp&&Now()-stamp<=teo_sensor::StaleMs?distance.load():-1; }
+int ServoAngle() { return angle.load(); }
+bool FrontNear(int cm) { return distance<=cm || raw_distance<=cm; }
 bool MotionAllowed() { return MotionBlock() == nullptr; }
 void StateChanged(int state) {
   TeoFace::State(state == kDeviceStateListening    ? TeoFace::Listening
@@ -540,7 +545,7 @@ size_t DacCount() { return dac; }
 std::string Status() {
   char b[224];
   const char *block = MotionBlock();
-  snprintf(b, sizeof(b), "TÈO v2.0.0 | HC:%dcm servo:%d | %s | AI:%s | I2S:%u",
+  snprintf(b, sizeof(b), "TÈO v2.0.1 | HC:%dcm servo:%d | %s | AI:%s | I2S:%u",
            distance.load(), angle.load(), block ? block : "Sẵn sàng",
            online ? "online" : "offline", unsigned(dac.load()));
   return std::string(b)+" | "+AutoStatus();
@@ -568,8 +573,9 @@ std::string GreetingText() {
 }
 void Observe(const std::string &text) {
   const auto s = teo::Normalize(text);
-  if(s=="đi khám phá" || s=="bật tự hành" || s=="tiếp tục tự hành" || s=="cho phép tiếp tục"){
-    if(StartAuto())TeoFace::Priority("Đã bật tự hành",2000);
+  if(s=="đi khám phá" || s=="bật tự hành" || s=="tiếp tục tự hành" || s=="cho phép tiếp tục" || s=="tự đi chơi" || s=="di kham pha" || s=="bat tu hanh" || s=="tu di choi" || s=="tiep tuc tu hanh"){
+    if(StartAuto())TeoFace::Priority("Đã bật tự hành – kiểm tra đường",2000);
+    else TeoFace::Priority("Không bật được tự hành – kiểm tra khóa",2500);
     return;
   }
   if (TeoMotor::AutoEnabled() || !TeoMotor::Idle())

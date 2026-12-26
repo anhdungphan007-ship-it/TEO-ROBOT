@@ -29,4 +29,6 @@ int main(){
  assert(n.Tick(1000,i)==Output::LeftServo);
  i.safe=false;i.cm=i.raw=15;i.stamp=1350;assert(n.Tick(1350,i)==Output::RightServo);
  i.cm=i.raw=29;i.stamp=1700;assert(n.Tick(1700,i)==Output::Abort);
+ assert(n.Tick(2200,i)==Output::None && n.state==State::Blocked);
+ assert(n.Tick(2700,i)==Output::CenterServo);
 }

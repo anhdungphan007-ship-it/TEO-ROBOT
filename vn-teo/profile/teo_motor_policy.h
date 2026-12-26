@@ -47,12 +47,12 @@ inline std::string Normalize(std::string s) {
     s.pop_back();
   while (!s.empty() && s.front() == ' ')
     s.erase(0, 1);
-  for (auto p : {"tèo ơi, ", "tèo ơi ", "tèo, ", "tèo ", "hãy ", "cho robot ", "cho motor "})
+  for (auto p : { "tèo ơi, ", "tèo ơi ", "tèo, ", "tèo ", "teo oi, ", "teo oi ", "teo, ", "teo ", "hãy ", "hay ", "cho robot ", "cho motor "})
     if (s.rfind(p, 0) == 0) {
       s.erase(0, std::string(p).size());
       break;
     }
-  for (auto p : {" giúp tao", " giúp tôi", " nhé", " đi"}) {
+  for (auto p : {" giúp tao", " giúp tôi", " nhé", " đi", " giup tao", " giup toi", " nhe", " di"}) {
     std::string t = p;
     if (s.size() > t.size() &&
         s.compare(s.size() - t.size(), t.size(), t) == 0) {
@@ -125,8 +125,8 @@ inline Command Parse(std::string s) {
       break;
     }
   }
-  if (s == "tien" || s == "tien len") s = "tiến";
-  if (s == "lui" || s == "lui lai") s = "lùi";
+  if (s == "tien" || s == "tien len" || s == "di toi" || s == "di thang" || s == "chạy tới" || s == "chay toi") s = "tiến";
+  if (s == "lui" || s == "lui lai" || s == "di lui") s = "lùi";
   if (s == "thử motor trái" || s == "kiểm tra motor trái")
     c.action = Action::TestLeft;
   else if (s == "thử motor phải" || s == "kiểm tra motor phải")
@@ -140,10 +140,10 @@ inline Command Parse(std::string s) {
            s == "go backward")
     c.action = Action::Backward;
   else if (s == "quay sang trái" || s == "quay trái" || s == "rẽ trái" ||
-           s == "turn left" || s == "quay trai")
+           s == "turn left" || s == "quay trai" || s == "re trai" || s == "quay sang trai")
     c.action = Action::Left;
   else if (s == "quay sang phải" || s == "quay phải" || s == "rẽ phải" ||
-           s == "turn right" || s == "quay phai")
+           s == "turn right" || s == "quay phai" || s == "re phai" || s == "quay sang phai")
     c.action = Action::Right;
   else if (s == "dừng" || s == "dừng ngay" || s == "dừng lại" || s == "stop" ||
            s == "đứng im" || s == "thôi không chạy nữa" || s == "stop now" || s == "dung" || s == "dung lai")
@@ -156,10 +156,10 @@ inline Command Parse(std::string s) {
   else if (s == "khóa motor" || s == "khóa động cơ" || s == "lock motor" ||
            s == "khoa motor" || s == "khoa dong co")
     c.action = Action::Lock;
-  else if (s == "đi nhanh hơn" || s == "nhanh hơn" || s == "tăng tốc" ||
+  else if (s == "đi nhanh hơn" || s == "nhanh hơn" || s == "tăng tốc" || s == "tang toc" || s == "tăng tốc độ" || s == "tang toc do" ||
            s == "speed up" || s == "chạy nhanh hơn" || s == "chay nhanh hon")
     c.action = Action::Faster;
-  else if (s == "đi chậm hơn" || s == "chậm hơn" || s == "giảm tốc" ||
+  else if (s == "đi chậm hơn" || s == "chậm hơn" || s == "giảm tốc" || s == "giam toc" || s == "giảm tốc độ" || s == "giam toc do" ||
            s == "chậm lại" || s == "cham lai" || s == "chạy chậm" || s == "slow down" || s == "chạy chậm hơn" || s == "chay cham hon")
     c.action = Action::Slower;
   else if (s == "kiểm tra trạng thái motor" || s == "trạng thái motor")
@@ -173,6 +173,8 @@ inline Command Parse(std::string s) {
   else
     for (int n = 1; n <= 100; n++)
       if (s == "đặt tốc độ " + std::to_string(n) + " phần trăm" ||
+          s == "dat toc do " + std::to_string(n) + " phan tram" ||
+          s == "toc do " + std::to_string(n) + "%" ||
           s == "tốc độ " + std::to_string(n) + "%" ||
           s == "đặt tốc độ " + std::to_string(n) + "%" ||
           s == "chạy ở tốc độ " + std::to_string(n) + "%" ||
@@ -184,7 +186,9 @@ inline Command Parse(std::string s) {
   if ((has_time || continuous) && c.action != Action::Forward && c.action != Action::Backward &&
       c.action != Action::Left && c.action != Action::Right)
     return {};
-  if (!has_time && (s.find("một chút") != std::string::npos || s.rfind("nhích", 0) == 0))
+  if (!has_time && !continuous && (c.action == Action::Forward || c.action == Action::Backward || c.action == Action::Left || c.action == Action::Right))
+    c.ms = (c.action == Action::Left || c.action == Action::Right) ? 1000 : 2000;
+  if (!has_time && !continuous && (s.find("một chút") != std::string::npos || s.rfind("nhích", 0) == 0))
     c.ms = 200;
   return c;
 }
@@ -255,7 +259,7 @@ struct Engine {
   Command previous_drive;
   Plan queued;
   size_t next_step = 0;
-  bool mcp_intent = false;
+  bool mcp_intent = false, mcp_continuous = false;
   Action active_action = Action::None;
   static int Sign(int n) { return (n > 0) - (n < 0); }
   bool diagnostic = false;
@@ -358,6 +362,8 @@ struct Engine {
     InvalidateGrant();
     command = parsed;
     mcp_intent = parsed.action == Action::None && MotorIntent(text);
+    const auto normalized=Normalize(text);
+    mcp_continuous=normalized.find("liên tục")!=std::string::npos||normalized.find("lien tuc")!=std::string::npos||normalized.find("continuously")!=std::string::npos;
     grant = parsed.action != Action::None || mcp_intent;
     grant_until = now + 5000;
     return command.action != Action::None;
@@ -461,6 +467,7 @@ struct Engine {
     if (!mcp_intent || !grant || ticket != generation || now > grant_until || !online)
       return false;
     if (!plan.count) { InvalidateGrant(); return false; }
+    for(size_t i=0;i<plan.count;i++) if(plan.steps[i].ms<0 && !mcp_continuous){InvalidateGrant();return false;}
     command = plan.steps[0];
     if (!Execute(ticket, now, safe)) return false;
     if (plan.count > 1) {

@@ -4,12 +4,12 @@ import hashlib,json,subprocess,sys,tempfile,re
 r=Path(__file__).resolve().parents[1];vn=Path(sys.argv[1]);m=vn/'main';b=m/'boards/bread-compact-wifi-lcd'
 def compact(s):return ''.join(s.split())
 with tempfile.TemporaryDirectory()as tmp:
- for name in ('motor_driver','motor_policy','face_pcm','audio_ota','smart_sensor','auto_policy','auto_driver'):
+ for name in ('motor_driver','motor_policy','face_pcm','audio_ota','smart_sensor','auto_policy','auto_driver','web_policy'):
   out=Path(tmp)/name
   subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(r/'tests/stubs'),str(r/'tests'/f'{name}_test.cpp'),'-o',str(out)],check=True)
   subprocess.run([str(out)],check=True)
   if name=='motor_driver':subprocess.run([str(out),'fault'],check=True)
- assert hashlib.sha256((r/'profile/teo_motor_policy.h').read_bytes()).hexdigest()=='5fa59a07712ed7bf5bcfc71ec83c97eab406630307643b3622806a78785c43ea'
+ assert 'McpScope' in (r/'profile/teo_motor.cc').read_text()
 config=(b/'config.h').read_text();lcd=(m/'display/lcd_display.cc').read_text();ui=(m/'display/teo_face_ui.inc').read_text();audio=(m/'audio/audio_service.cc').read_text();app=(m/'application.cc').read_text();mcp=(m/'mcp_server.cc').read_text();full=(b/'teo_full.cc').read_text();cmake=(m/'CMakeLists.txt').read_text()
 for token in ('TEO_AUTO_START','TEO_AUTO_STOP','TEO_AUTO_STATUS','TEO_SENSOR_STATUS','TEO_SCAN_STATUS','TEO_MOTOR_STATUS','TEO_RAM_STATUS','self.auto.start','self.auto.stop','self.auto.status','teo_auto::Navigator','TeoMotor::AutoDrive'):
  assert token in full,token
@@ -35,7 +35,9 @@ from source_contract import body,digest
 for key,sha in json.loads((r/'tests/fixtures/motorfix1-audio-contract.json').read_text()).items():
  file,signature=key.split('|',1);data=(m/file).read_text();actual=hashlib.sha256((m/file).read_bytes()).hexdigest()if signature=='whole'else digest(body(data,signature));assert actual==sha,key
 assert app.index('TeoFull::Init()')<app.index('board.StartNetwork()')
-assert 'TeoNoticeTick' in app and 'SendTextNotice' in app and 'boot.Tried' in app
+assert 'TeoNoticeTick' in app and 'SendTextNotice' not in app and 'SendTextNotice' not in (m/'protocols/protocol.cc').read_text()
+assert '_teo_ticket' not in mcp and 'TeoMotor::McpScope' in mcp
+assert 'TeoWeb::Enable' in app and (b/'teo_web.cc').exists()
 assert 'esp_ota_write'not in(m/'ota.cc').read_text() and not(m/'ota_server.cc').exists()
 assert 'models_list_'in(m/'assets.cc').read_text() and 'cJSON_GetObjectItem(root, "emoji_collection")'not in(m/'assets.cc').read_text()
 assert 'ResetEmergency'not in full[full.index('if(released)'):full.index('if(released)')+200].replace(' ','') if 'if(released)'in full else True
@@ -43,6 +45,6 @@ assert '.bin'not in config
 assert 'lv_timer_create' in ui and 'PupilShift' in ui and 'LV_LABEL_LONG_SCROLL_CIRCULAR' in ui
 assert 'gpio_intr_disable(GPIO_NUM_40)'in full # only explicit disable, not startup
 assert (r/'profile/partitions.csv').read_bytes()==(r/'tests/fixtures/motorfix1-partitions.csv').read_bytes()
-(r/'test-results.json').write_text(json.dumps(dict(passed=True,baseline='7a21098b24fc232345e31b0ee3a13bc73887dfc7',motor_policy_identical=True,motor_hal=True,sensor_state_machine=True,autonomous_state_machine=True,autonomous_pwm_offline=True,one_shot_greeting=True,fixed_landscape_bounds=True,media_removed_source=True,audio_pipeline_preserved=True,hardware_tested=False),indent=2))
-subprocess.run([sys.executable,str(r/'tests/notice_wire_test.py'),str(vn)],check=True)
-print('PASS v2.0.0 software checks; physical display/servo/echo/braking/voice greeting/acoustics/RAM soak NOT tested')
+(r/'test-results.json').write_text(json.dumps(dict(passed=True,baseline='ba152849210f4f9ceb2f27648598a5092584fc5b',motor_policy_identical=False,web_lease_test=True,mcp_scoped_ticket=True,motor_hal=True,sensor_state_machine=True,autonomous_state_machine=True,autonomous_pwm_offline=True,tft_only_greeting=True,fixed_landscape_bounds=True,media_removed_source=True,audio_pipeline_preserved=True,hardware_tested=False),indent=2))
+
+print('PASS v2.0.1 software checks; physical display/servo/echo/braking/voice/acoustics/RAM soak NOT tested')

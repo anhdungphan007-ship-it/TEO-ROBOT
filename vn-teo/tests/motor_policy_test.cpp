@@ -12,7 +12,8 @@ int main(){
  assert(Parse("Tiến hai giây").ms==2000);assert(Parse("Lùi lại").action==Action::Backward);
  assert(Parse("tiến 65 giây").ms==65000);
  assert(Parse("Turn left for 15 seconds").ms==15000);
- assert(Parse("tiến lên").ms==-1 && Parse("lùi liên tục").ms==-1);
+ assert(Parse("tiến lên").ms==2000 && Parse("lùi liên tục").ms==-1);
+ assert(Parse("Teo oi, quay trai di").ms==1000);assert(Parse("di lui 3 giay").ms==3000);assert(Parse("quay phải").ms==1000);
  CommandAt(e,"tiến lên",1900);assert(e.Execute(e.generation,1921));e.Stop(1922);
  CommandAt(e,"Mở khóa động cơ",1940);assert(!e.Execute(e.generation,1961,false));
  CommandAt(e,"Unlock motor",1970);assert(e.Execute(e.generation,1991));assert(!e.Moving());
@@ -38,7 +39,7 @@ int main(){
  assert(abs(e.left)<=75&&abs(e.right)<=75);
  auto deadline=e.deadline;
  CommandAt(e,"tốc độ 3",18290);assert(e.Execute(e.generation,18311));assert(e.deadline==deadline && e.target_right==-100);
- e.Tick(50000);assert(e.Moving());
+ e.Tick(50000);assert(!e.Moving());
  assert(e.Stt("Emergency stop",50100));assert(e.emergency&&!e.Moving());
  CommandAt(e,"unlock motor",50200);assert(!e.Execute(e.generation,50221));
  e.emergency=false;
@@ -65,7 +66,7 @@ int main(){
  plan.Tick(4970);assert(plan.left<0&&plan.right>0);
  plan.Tick(5970);assert(!plan.Moving());
  assert(!MotorIntent("chạy lên được không")&&!MotorIntent("không chạy"));
- assert(!ParsePlan("move forward;turn left").count);
+ assert(ParsePlan("move forward;turn left").count==2);
  plan.Vad(6200);assert(!plan.Stt("chạy tới nhanh",6210));
  assert(!plan.ExecutePlan(seq,plan.generation,6220,false));
  assert(!plan.Moving());
